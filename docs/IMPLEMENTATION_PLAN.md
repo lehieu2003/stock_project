@@ -16,6 +16,7 @@
 | 2. GCP Compute Engine setup | Blocked |  |  |  | Requires GCP project/VM access. |
 | 3. Hadoop single-node setup | Blocked |  |  |  | Requires target VM. Hadoop XML templates are scaffolded locally. |
 | 4. Python dependencies and package layout | Done | 2026-06-02 | 2026-06-02 | `.venv\Scripts\python.exe -m pytest` -> 12 passed | `.venv` created, requirements installed, package installed editable. |
+| 4a. Local Docker support | Done | 2026-06-02 | 2026-06-02 | `docker compose config` OK; pytest includes Docker compose check | Docker is for local PostgreSQL development only; PDF production path remains GCP/Hadoop. |
 | 5. PostgreSQL source database | Pending |  |  | `sql/postgres_source_schema.sql` updated to 5-table 3NF shape from PDF | Real verification requires PostgreSQL connection. |
 | 6. Data lake layout | Done | 2026-06-02 | 2026-06-02 | `show-lake-path` -> `/stock/raw/polygon/ohlcv/year=2024/month=01/day=02` | HDFS/local path helpers and raw local store implemented. |
 | 7. Real API ingestion | Blocked |  |  | CLI commands scaffolded; config check missing API keys | Requires `SEC_API_KEY`, `ALPHA_VANTAGE_API_KEY`, and `POLYGON_API_KEY`. |
@@ -66,6 +67,14 @@
   - [x] Create package layout
   - [x] Add CLI entrypoints
   - [x] Verify imports
+
+### Step 4a: Local Docker support
+
+  - [x] Add Docker Compose service for local PostgreSQL
+  - [x] Mount 3NF source schema as first-start init script
+  - [x] Document local Docker commands
+  - [x] Verify Docker Compose configuration
+  - [ ] Verify `docker compose up -d postgres` and healthcheck
 
 ### Step 5: PostgreSQL source database
 
@@ -141,3 +150,4 @@
 - 2026-06-02: Created `.venv`, installed requirements, installed package editable, verified CLI smoke checks, initialized DuckDB schema, and passed 12 unit tests.
 - 2026-06-02: Marked GCP/Hadoop/API-key dependent steps as blocked until credentials and remote environment are available.
 - 2026-06-02: Corrected initial setup to match `Project 1.6.pdf`: PostgreSQL source schema now uses 5 normalized tables and DAG placeholders follow Query Companies/Regions -> PostgreSQL -> Parquet -> HDFS -> Spark -> DuckDB.
+- 2026-06-02: Added Docker Compose support for local PostgreSQL so Step 5 can be developed and verified before the GCP VM is ready.

@@ -26,6 +26,26 @@ pip install -e .
 python -m stock_project.cli check-config
 ```
 
+## Local PostgreSQL With Docker
+
+Docker is used for local development only. The PDF production target remains
+GCP Compute Engine with Hadoop/Spark/Airflow.
+
+Start PostgreSQL:
+
+```powershell
+docker compose up -d postgres
+```
+
+The container initializes the 5-table 3NF source schema from
+`sql/postgres_source_schema.sql` on first startup.
+
+Stop PostgreSQL:
+
+```powershell
+docker compose down
+```
+
 ## Main Commands
 
 ```powershell
