@@ -16,7 +16,7 @@
 | 2. GCP Compute Engine setup | Blocked |  |  |  | Requires GCP project/VM access. |
 | 3. Hadoop single-node setup | Blocked |  |  |  | Requires target VM. Hadoop XML templates are scaffolded locally. |
 | 4. Python dependencies and package layout | Done | 2026-06-02 | 2026-06-02 | `.venv\Scripts\python.exe -m pytest` -> 12 passed | `.venv` created, requirements installed, package installed editable. |
-| 5. PostgreSQL source database | Pending |  |  | `sql/postgres_source_schema.sql` created | Real verification requires PostgreSQL connection. |
+| 5. PostgreSQL source database | Pending |  |  | `sql/postgres_source_schema.sql` updated to 5-table 3NF shape from PDF | Real verification requires PostgreSQL connection. |
 | 6. Data lake layout | Done | 2026-06-02 | 2026-06-02 | `show-lake-path` -> `/stock/raw/polygon/ohlcv/year=2024/month=01/day=02` | HDFS/local path helpers and raw local store implemented. |
 | 7. Real API ingestion | Blocked |  |  | CLI commands scaffolded; config check missing API keys | Requires `SEC_API_KEY`, `ALPHA_VANTAGE_API_KEY`, and `POLYGON_API_KEY`. |
 | 8. Spark Bronze/Silver processing | Pending |  |  |  | Requires Spark runtime for full verification. |
@@ -69,7 +69,7 @@
 
 ### Step 5: PostgreSQL source database
 
-  - [x] Create 3NF source schema
+  - [x] Create 5-table 3NF source schema for Companies and Regions/Market Status
 - [ ] Add idempotent migrations
 - [ ] Implement company and market status upserts
 - [ ] Verify real ingest row counts
@@ -140,3 +140,4 @@
 - 2026-06-02: Started project bootstrap from PDF-derived implementation plan.
 - 2026-06-02: Created `.venv`, installed requirements, installed package editable, verified CLI smoke checks, initialized DuckDB schema, and passed 12 unit tests.
 - 2026-06-02: Marked GCP/Hadoop/API-key dependent steps as blocked until credentials and remote environment are available.
+- 2026-06-02: Corrected initial setup to match `Project 1.6.pdf`: PostgreSQL source schema now uses 5 normalized tables and DAG placeholders follow Query Companies/Regions -> PostgreSQL -> Parquet -> HDFS -> Spark -> DuckDB.

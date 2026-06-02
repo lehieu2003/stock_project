@@ -40,10 +40,13 @@ python -m stock_project.cli ingest-ohlcv --ticker AAPL --date 2024-01-02
 
 ## Architecture
 
-- Raw API responses are persisted unchanged.
-- Bronze/Silver/Gold data is stored as Parquet.
-- PostgreSQL stores slow-changing source data from `sec-api.io` and Alpha
-  Vantage market status.
+- `sec-api.io` company data and Alpha Vantage market status/regions are queried
+  by Python, normalized, and loaded into PostgreSQL 3NF source tables.
+- PostgreSQL changes are extracted and converted to Parquet before entering the
+  data lake.
+- Alpha Vantage news sentiment and Polygon OHLC data are queried as JSON and
+  converted to Parquet for the data lake.
+- Parquet data is loaded to HDFS, then transformed with Spark.
 - DuckDB exposes the analytical Galaxy Schema and marts.
 - Airflow orchestrates ingestion, transformation, quality checks, and warehouse
   loads.
