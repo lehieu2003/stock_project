@@ -21,7 +21,7 @@
 | 6. Data lake layout | Done | 2026-06-02 | 2026-06-02 | `show-lake-path --backend s3a` -> `s3a://stock-lake/raw/polygon/ohlcv/year=2025/month=06/day=03` | Local/HDFS-like paths and S3A/MinIO URI helpers are implemented. |
 | 7. Real API ingestion | Blocked |  |  | CLI commands scaffolded; config check missing API keys | Requires `SEC_API_KEY`, `ALPHA_VANTAGE_API_KEY`, and `POLYGON_API_KEY`. |
 | 8. Spark Bronze/Silver processing | In Progress | 2026-06-02 |  | Spark smoke wrote/read Parquet through `s3a://stock-lake/logs/spark_smoke/...`; first OHLCV bronze and silver jobs added | Spark Docker runtime and S3A access are verified. Polygon OHLCV bronze/silver is the first vertical slice. |
-| 9. DuckDB Data Warehouse | Done | 2026-06-02 | 2026-06-02 | `init-duckdb` -> `DuckDB initialized at warehouse\stock.duckdb` | Galaxy Schema SQL created and executable. |
+| 9. DuckDB Data Warehouse | In Progress | 2026-06-02 |  | `init-duckdb` -> `DuckDB initialized at warehouse\stock.duckdb`; Silver OHLCV loader added | Galaxy Schema SQL is executable; first fact load path is implemented. |
 | 10. Analytical marts | Done | 2026-06-02 | 2026-06-02 | DuckDB executed `sql/marts.sql` -> `marts ok` | Mart views compile; result validation waits for real loaded data. |
 | 11. Airflow DAGs | Pending |  |  | `dags/stock_elt_dag.py` created | v1 target is Airflow in Docker after MinIO/Spark jobs work directly. |
 | 12. Observability and failure handling | Done | 2026-06-02 | 2026-06-02 | `metadata.py`, `logging_utils.py`, ingestion failure metadata path | Structured metadata and JSON logging scaffold implemented. |
@@ -116,7 +116,7 @@
 ### Step 9: DuckDB Data Warehouse
 
   - [x] Create Galaxy Schema
-- [ ] Load curated data into DuckDB
+- [x] Load curated Silver OHLCV data into DuckDB
 - [ ] Verify row counts and query samples
 
 ### Step 10: Analytical marts
@@ -166,3 +166,4 @@
 - 2026-06-02: Added Spark Docker service and Spark MinIO smoke script for writing/reading Parquet through `s3a://stock-lake/...`.
 - 2026-06-02: Added local raw-to-MinIO sync and the first Spark bronze job for Polygon daily OHLCV.
 - 2026-06-02: Added the first Spark silver job for validated, deduplicated Polygon daily OHLCV Parquet.
+- 2026-06-02: Added DuckDB warehouse loader for Silver OHLCV into `dim_companies`, `dim_times`, and `fact_candles`.

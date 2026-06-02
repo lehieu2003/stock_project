@@ -18,6 +18,7 @@ python -m stock_project.cli sync-raw-to-object-store
 docker compose run --rm spark /opt/spark/bin/spark-submit --master local[*] --packages org.apache.hadoop:hadoop-aws:3.3.4 scripts/spark_minio_smoke.py
 docker compose run --rm spark /opt/spark/bin/spark-submit --master local[*] --packages org.apache.hadoop:hadoop-aws:3.3.4 scripts/spark_bronze_ohlcv.py
 docker compose run --rm spark /opt/spark/bin/spark-submit --master local[*] --packages org.apache.hadoop:hadoop-aws:3.3.4 scripts/spark_silver_ohlcv.py
+python -m stock_project.cli load-warehouse-ohlcv
 ```
 
 MinIO endpoints:
@@ -32,6 +33,8 @@ The first bronze job normalizes Polygon daily OHLCV JSON from
 `raw/polygon/ohlcv/...` into partitioned Parquet at `bronze/polygon/ohlcv`.
 The first silver job validates OHLCV price ranges, removes duplicate
 `ticker`/`trading_date` rows, and writes `silver/polygon/ohlcv`.
+The warehouse loader reads Silver OHLCV parquet from MinIO and loads DuckDB
+`dim_companies`, `dim_times`, and `fact_candles`.
 
 ## Backfill
 

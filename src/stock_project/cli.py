@@ -10,7 +10,7 @@ from stock_project.pipelines.raw_ingestion import ingest_companies, ingest_marke
 from stock_project.storage.lake_paths import LakePathBuilder, S3LakePathBuilder
 from stock_project.storage.object_store import check_object_store, sync_local_raw_to_object_store
 from stock_project.storage.source_db import load_source_companies, load_source_market_status
-from stock_project.warehouse_ops.duckdb import init_duckdb
+from stock_project.warehouse_ops.duckdb import init_duckdb, load_silver_ohlcv
 
 
 def build_parser() -> argparse.ArgumentParser:
@@ -26,6 +26,12 @@ def build_parser() -> argparse.ArgumentParser:
 
     init_db = subcommands.add_parser("init-duckdb", help="Initialize DuckDB warehouse schema")
     init_db.add_argument("--schema", default="sql/warehouse_schema.sql")
+
+    load_warehouse_ohlcv = subcommands.add_parser(
+        "load-warehouse-ohlcv",
+        help="Load Silver OHLCV parquet from MinIO into DuckDB fact_candles",
+    )
+    load_warehouse_ohlcv.add_argument("--schema", default="sql/warehouse_schema.sql")
 
     show_path = subcommands.add_parser("show-lake-path", help="Print a deterministic data lake path")
     show_path.add_argument("--layer", required=True)
@@ -76,6 +82,12 @@ def main(argv: list[str] | None = None) -> int:
             config = AppConfig.from_env(require_secrets=False)
             init_duckdb(config.duckdb_path, Path(args.schema))
             print(f"DuckDB initialized at {config.duckdb_path}")
+            return 0
+
+        if args.command == "load-warehouse-ohlcv":
+            config = AppConfig.from_env(require_secrets=True)
+            result = load_silver_ohlcv(config, Path(args.schema))
+            print(f"Loaded {result.rows} rows into {result.table}")
             return 0
 
         if args.command == "show-lake-path":

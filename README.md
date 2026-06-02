@@ -61,6 +61,7 @@ python -m stock_project.cli show-lake-path --backend s3a --layer raw --source po
 docker compose run --rm spark /opt/spark/bin/spark-submit --master local[*] --packages org.apache.hadoop:hadoop-aws:3.3.4 scripts/spark_minio_smoke.py
 docker compose run --rm spark /opt/spark/bin/spark-submit --master local[*] --packages org.apache.hadoop:hadoop-aws:3.3.4 scripts/spark_bronze_ohlcv.py
 docker compose run --rm spark /opt/spark/bin/spark-submit --master local[*] --packages org.apache.hadoop:hadoop-aws:3.3.4 scripts/spark_silver_ohlcv.py
+python -m stock_project.cli load-warehouse-ohlcv
 python -m stock_project.cli ingest-companies --exchange NYSE
 python -m stock_project.cli ingest-market-status --snapshot-month 2024-06
 python -m stock_project.cli ingest-news --time-from 20240101T0000 --time-to 20240102T0000
