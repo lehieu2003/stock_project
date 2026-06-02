@@ -2,7 +2,7 @@ from __future__ import annotations
 
 from datetime import date
 
-from stock_project.lake import LakePathBuilder
+from stock_project.storage.lake_paths import LakePathBuilder
 
 
 def test_lake_path_with_date_partitions():

@@ -16,8 +16,8 @@
 | 2. GCP Compute Engine setup | Blocked |  |  |  | Requires GCP project/VM access. |
 | 3. Hadoop single-node setup | Blocked |  |  |  | Requires target VM. Hadoop XML templates are scaffolded locally. |
 | 4. Python dependencies and package layout | Done | 2026-06-02 | 2026-06-02 | `.venv\Scripts\python.exe -m pytest` -> 12 passed | `.venv` created, requirements installed, package installed editable. |
-| 4a. Local Docker support | Done | 2026-06-02 | 2026-06-02 | `docker compose config` OK; pytest includes Docker compose check | Docker is for local PostgreSQL development only; PDF production path remains GCP/Hadoop. |
-| 5. PostgreSQL source database | Pending |  |  | `sql/postgres_source_schema.sql` updated to 5-table 3NF shape from PDF | Real verification requires PostgreSQL connection. |
+| 4a. Local Docker support | Done | 2026-06-02 | 2026-06-02 | `docker compose ps` healthy; `0.0.0.0:55432->5432/tcp`; pytest includes Docker compose check | Docker is for local PostgreSQL development only; PDF production path remains GCP/Hadoop. |
+| 5. PostgreSQL source database | Done | 2026-06-02 | 2026-06-02 | CLI loaded raw files; row counts: companies 15,521, exchanges 26, industries 1,494, market_statuses 16, regions 15 | `load-source-*` commands upsert raw sec-api and Alpha Vantage data into 5-table 3NF source schema. |
 | 6. Data lake layout | Done | 2026-06-02 | 2026-06-02 | `show-lake-path` -> `/stock/raw/polygon/ohlcv/year=2024/month=01/day=02` | HDFS/local path helpers and raw local store implemented. |
 | 7. Real API ingestion | Blocked |  |  | CLI commands scaffolded; config check missing API keys | Requires `SEC_API_KEY`, `ALPHA_VANTAGE_API_KEY`, and `POLYGON_API_KEY`. |
 | 8. Spark Bronze/Silver processing | Pending |  |  |  | Requires Spark runtime for full verification. |
@@ -74,14 +74,14 @@
   - [x] Mount 3NF source schema as first-start init script
   - [x] Document local Docker commands
   - [x] Verify Docker Compose configuration
-  - [ ] Verify `docker compose up -d postgres` and healthcheck
+  - [x] Verify `docker compose up -d postgres` and healthcheck
 
 ### Step 5: PostgreSQL source database
 
   - [x] Create 5-table 3NF source schema for Companies and Regions/Market Status
-- [ ] Add idempotent migrations
-- [ ] Implement company and market status upserts
-- [ ] Verify real ingest row counts
+  - [x] Add idempotent source schema and upsert loaders
+  - [x] Implement company and market status upserts
+  - [x] Verify real ingest row counts
 
 ### Step 6: Data lake layout
 
@@ -151,3 +151,4 @@
 - 2026-06-02: Marked GCP/Hadoop/API-key dependent steps as blocked until credentials and remote environment are available.
 - 2026-06-02: Corrected initial setup to match `Project 1.6.pdf`: PostgreSQL source schema now uses 5 normalized tables and DAG placeholders follow Query Companies/Regions -> PostgreSQL -> Parquet -> HDFS -> Spark -> DuckDB.
 - 2026-06-02: Added Docker Compose support for local PostgreSQL so Step 5 can be developed and verified before the GCP VM is ready.
+- 2026-06-02: Implemented PostgreSQL source loaders for raw company and market status files; verified idempotent load into local PostgreSQL on port 55432.

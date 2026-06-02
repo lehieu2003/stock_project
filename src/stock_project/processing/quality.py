@@ -3,7 +3,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 from typing import Iterable
 
-from stock_project.parsers import CandleRecord
+from stock_project.processing.parsers import CandleRecord
 
 
 @dataclass(frozen=True)

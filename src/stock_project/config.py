@@ -45,7 +45,7 @@ class AppConfig:
     def from_env(cls, require_secrets: bool = True) -> "AppConfig":
         _load_dotenv_if_available()
 
-        raw_port = _getenv("POSTGRES_PORT", "5432")
+        raw_port = _getenv("POSTGRES_PORT", "55432")
         try:
             postgres_port = int(raw_port)
         except ValueError as exc:

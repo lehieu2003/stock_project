@@ -4,7 +4,7 @@ from datetime import date
 import time
 from typing import Any, Callable
 
-from stock_project.api_clients import AlphaVantageClient, PolygonClient, SecApiClient
+from stock_project.external.api_clients import AlphaVantageClient, PolygonClient, SecApiClient
 from stock_project.config import AppConfig
 
 

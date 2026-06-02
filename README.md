@@ -8,6 +8,7 @@ warehouse.
 ## Current Status
 
 Track implementation progress in `docs/IMPLEMENTATION_PLAN.md`.
+Project package layout is described in `docs/PROJECT_STRUCTURE.md`.
 
 ## Local Development
 

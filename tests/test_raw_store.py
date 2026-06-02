@@ -2,7 +2,7 @@ from __future__ import annotations
 
 import json
 
-from stock_project.raw_store import LocalRawStore
+from stock_project.storage.raw_store import LocalRawStore
 
 
 def test_raw_store_writes_json_and_counts_list(tmp_path):

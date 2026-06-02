@@ -1,7 +1,7 @@
 from __future__ import annotations
 
-from stock_project.parsers import parse_company, parse_polygon_daily_ohlcv, stable_news_id
-from stock_project.quality import validate_candle, validate_sentiment_score
+from stock_project.processing.parsers import parse_company, parse_polygon_daily_ohlcv, stable_news_id
+from stock_project.processing.quality import validate_candle, validate_sentiment_score
 
 
 def test_parse_company_normalizes_ticker():

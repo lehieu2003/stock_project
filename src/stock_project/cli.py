@@ -6,9 +6,10 @@ from pathlib import Path
 import sys
 
 from stock_project.config import AppConfig, ConfigError
-from stock_project.ingestion import ingest_companies, ingest_market_status, ingest_news, ingest_ohlcv
-from stock_project.lake import LakePathBuilder
-from stock_project.warehouse import init_duckdb
+from stock_project.pipelines.raw_ingestion import ingest_companies, ingest_market_status, ingest_news, ingest_ohlcv
+from stock_project.storage.lake_paths import LakePathBuilder
+from stock_project.storage.source_db import load_source_companies, load_source_market_status
+from stock_project.warehouse_ops.duckdb import init_duckdb
 
 
 def build_parser() -> argparse.ArgumentParser:
@@ -46,6 +47,12 @@ def build_parser() -> argparse.ArgumentParser:
     ingest_ohlcv_parser = subcommands.add_parser("ingest-ohlcv", help="Ingest Polygon daily OHLCV")
     ingest_ohlcv_parser.add_argument("--ticker", required=True)
     ingest_ohlcv_parser.add_argument("--date", required=True)
+
+    subcommands.add_parser("load-source-companies", help="Load raw sec-api company files into PostgreSQL source tables")
+    subcommands.add_parser(
+        "load-source-market-status",
+        help="Load raw Alpha Vantage market status files into PostgreSQL source tables",
+    )
 
     return parser
 
@@ -101,6 +108,18 @@ def main(argv: list[str] | None = None) -> int:
             config = AppConfig.from_env(require_secrets=True)
             result = ingest_ohlcv(config, ticker=args.ticker, trading_date=date.fromisoformat(args.date))
             print(f"Wrote {result.records} records to {result.path}")
+            return 0
+
+        if args.command == "load-source-companies":
+            config = AppConfig.from_env(require_secrets=True)
+            result = load_source_companies(config)
+            print(f"Loaded {result.records} {result.dataset} records from {result.files} files")
+            return 0
+
+        if args.command == "load-source-market-status":
+            config = AppConfig.from_env(require_secrets=True)
+            result = load_source_market_status(config)
+            print(f"Loaded {result.records} {result.dataset} records from {result.files} files")
             return 0
     except (ConfigError, ValueError, RuntimeError) as exc:
         print(f"ERROR: {exc}", file=sys.stderr)
