@@ -1,0 +1,26 @@
+.env
+.venv/
+venv/
+__pycache__/
+*.py[cod]
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+
+# Runtime data and logs
+data_lake/**
+!data_lake/.gitkeep
+logs/
+*.log
+*.duckdb
+*.duckdb.wal
+
+# Local/editor files
+.idea/
+.vscode/
+.DS_Store
+
+# Airflow local state
+airflow.db
+airflow-webserver.pid
+standalone_admin_password.txt
