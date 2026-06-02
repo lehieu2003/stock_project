@@ -1,5 +1,14 @@
 # Operations Guide
 
+## Version 1 Runtime
+
+Version 1 runs locally with Docker Compose. PostgreSQL is already available.
+MinIO replaces HDFS for the v1 data lake, and Spark should read/write Parquet
+through S3A paths such as `s3a://stock-lake/bronze/...`.
+
+GCP Compute Engine and HDFS are deferred until after the Docker pipeline works
+end to end.
+
 ## Backfill
 
 Use small windows first. Verify raw output and metadata before expanding a run.

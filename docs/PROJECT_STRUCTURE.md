@@ -23,7 +23,7 @@ stock_project/
     quality.py            Data quality validators.
 
   storage/                Storage adapters and path conventions.
-    lake_paths.py         HDFS/local data lake path builders.
+    lake_paths.py         Local and future MinIO/S3 data lake path builders.
     raw_store.py          Local raw JSON writer.
     metadata.py           JSONL run metadata writer.
     source_db.py          PostgreSQL source-table loaders and upserts.
@@ -52,7 +52,7 @@ from stock_project.external.api_clients import AlphaVantageClient
 data_lake/        Local development mirror of raw/bronze/silver/gold/logs.
 sql/              PostgreSQL source schema, DuckDB warehouse schema, marts.
 dags/             Airflow DAG definitions.
-config/hadoop/    Hadoop XML templates for the target GCP VM.
+config/hadoop/    Legacy Hadoop XML templates kept for post-v1 reference.
 tests/            Unit and smoke tests.
 docs/             Project plan, operations notes, and structure docs.
 ```

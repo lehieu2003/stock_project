@@ -1,9 +1,9 @@
 # Stock Data Engineering Project
 
 This project implements the stock market ELT design from `Project 1.6.pdf`.
-The target architecture is GCP Compute Engine with Hadoop HDFS/YARN, Spark,
-Airflow, PostgreSQL as a source database, and DuckDB as the analytical
-warehouse.
+Version 1 targets local Docker Compose with PostgreSQL, MinIO, Spark, Airflow,
+and DuckDB. GCP Compute Engine and HDFS are deferred until after the local
+pipeline is working end to end.
 
 ## Current Status
 
@@ -20,17 +20,17 @@ pip install -r requirements.txt
 pip install -e .
 ```
 
-3. Copy `.env.example` to `.env` and fill API/database/GCP values.
+3. Copy `.env.example` to `.env` and fill API/database values.
 4. Validate config:
 
 ```powershell
 python -m stock_project.cli check-config
 ```
 
-## Local PostgreSQL With Docker
+## Local Docker Services
 
-Docker is used for local development only. The PDF production target remains
-GCP Compute Engine with Hadoop/Spark/Airflow.
+Docker Compose is the v1 runtime. PostgreSQL is implemented first; MinIO,
+Spark, and Airflow are planned next.
 
 Start PostgreSQL:
 
@@ -67,7 +67,7 @@ python -m stock_project.cli ingest-ohlcv --ticker AAPL --date 2024-01-02
   data lake.
 - Alpha Vantage news sentiment and Polygon OHLC data are queried as JSON and
   converted to Parquet for the data lake.
-- Parquet data is loaded to HDFS, then transformed with Spark.
+- Parquet data is stored in MinIO, then transformed with Spark using S3A paths.
 - DuckDB exposes the analytical Galaxy Schema and marts.
 - Airflow orchestrates ingestion, transformation, quality checks, and warehouse
   loads.
