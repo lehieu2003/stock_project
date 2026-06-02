@@ -2,12 +2,25 @@
 
 ## Version 1 Runtime
 
-Version 1 runs locally with Docker Compose. PostgreSQL is already available.
+Version 1 runs locally with Docker Compose. PostgreSQL and MinIO are available.
 MinIO replaces HDFS for the v1 data lake, and Spark should read/write Parquet
 through S3A paths such as `s3a://stock-lake/bronze/...`.
 
 GCP Compute Engine and HDFS are deferred until after the Docker pipeline works
 end to end.
+
+Start the local platform pieces that exist today:
+
+```powershell
+docker compose up -d postgres minio minio-init
+python -m stock_project.cli check-object-store
+```
+
+MinIO endpoints:
+
+- S3 API: `http://localhost:9000`
+- Console: `http://localhost:9001`
+- Bucket: `stock-lake`
 
 ## Backfill
 

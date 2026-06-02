@@ -36,6 +36,12 @@ class AppConfig:
     postgres_db: str
     postgres_user: str
     postgres_password: str
+    minio_endpoint: str
+    minio_internal_endpoint: str
+    minio_bucket: str
+    aws_access_key_id: str
+    aws_secret_access_key: str
+    aws_region: str
     duckdb_path: Path
     hdfs_base_path: str
     local_data_lake_path: Path
@@ -63,6 +69,12 @@ class AppConfig:
             postgres_db=_getenv("POSTGRES_DB", "stock_source"),
             postgres_user=_getenv("POSTGRES_USER", "stock_user"),
             postgres_password=_getenv("POSTGRES_PASSWORD"),
+            minio_endpoint=_getenv("MINIO_ENDPOINT", "http://localhost:9000"),
+            minio_internal_endpoint=_getenv("MINIO_INTERNAL_ENDPOINT", "http://minio:9000"),
+            minio_bucket=_getenv("MINIO_BUCKET", "stock-lake"),
+            aws_access_key_id=_getenv("AWS_ACCESS_KEY_ID", "stock_minio"),
+            aws_secret_access_key=_getenv("AWS_SECRET_ACCESS_KEY"),
+            aws_region=_getenv("AWS_REGION", "us-east-1"),
             duckdb_path=Path(_getenv("DUCKDB_PATH", "warehouse/stock.duckdb")),
             hdfs_base_path=_normalize_hdfs_path(_getenv("HDFS_BASE_PATH", "/stock")),
             local_data_lake_path=Path(_getenv("LOCAL_DATA_LAKE_PATH", "data_lake")),
@@ -76,6 +88,11 @@ class AppConfig:
             "POSTGRES_HOST": self.postgres_host,
             "POSTGRES_DB": self.postgres_db,
             "POSTGRES_USER": self.postgres_user,
+            "MINIO_ENDPOINT": self.minio_endpoint,
+            "MINIO_INTERNAL_ENDPOINT": self.minio_internal_endpoint,
+            "MINIO_BUCKET": self.minio_bucket,
+            "AWS_ACCESS_KEY_ID": self.aws_access_key_id,
+            "AWS_REGION": self.aws_region,
             "DUCKDB_PATH": str(self.duckdb_path),
             "HDFS_BASE_PATH": self.hdfs_base_path,
             "LOCAL_DATA_LAKE_PATH": str(self.local_data_lake_path),
@@ -88,6 +105,7 @@ class AppConfig:
                     "ALPHA_VANTAGE_API_KEY": self.alpha_vantage_api_key,
                     "POLYGON_API_KEY": self.polygon_api_key,
                     "POSTGRES_PASSWORD": self.postgres_password,
+                    "AWS_SECRET_ACCESS_KEY": self.aws_secret_access_key,
                 }
             )
 
@@ -101,6 +119,9 @@ class AppConfig:
 
         if not self.hdfs_base_path.startswith("/"):
             raise ConfigError("HDFS_BASE_PATH must be an absolute HDFS path")
+
+        if not self.minio_bucket:
+            raise ConfigError("MINIO_BUCKET must not be empty")
 
 
 def required_api_keys() -> Iterable[str]:

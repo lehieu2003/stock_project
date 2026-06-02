@@ -12,20 +12,20 @@
 | Step | Status | Started | Completed | Evidence | Notes |
 |---|---|---:|---:|---|---|
 | 0. Project bootstrap and tracking docs | Done | 2026-06-02 | 2026-06-02 | `Get-ChildItem`; files created under docs/config/src/dags/sql/tests/data_lake | Repo scaffold, README, ignore rules, and tracker created. |
-| 1. Secrets and config | In Progress | 2026-06-02 |  | `.venv\Scripts\python.exe -m stock_project.cli check-config --allow-missing-secrets` -> Config OK | v1 requires local Docker/PostgreSQL/MinIO config and API keys only for live ingestion. GCP config is out of v1 scope. |
-| 2. Docker Compose local platform | In Progress | 2026-06-02 |  | PostgreSQL healthy on `55432`; MinIO/Spark pending | v1 runs locally with Docker Compose. GCP Compute Engine is deferred. |
-| 3. MinIO object-store data lake | Pending |  |  |  | Replaces HDFS for v1. Use S3-compatible paths/buckets for raw/bronze/silver/gold. |
-| 4. Python dependencies and package layout | Done | 2026-06-02 | 2026-06-02 | `.venv\Scripts\python.exe -m pytest` -> 12 passed | `.venv` created, requirements installed, package installed editable. |
-| 4a. Local Docker support | Done | 2026-06-02 | 2026-06-02 | `docker compose ps` healthy; `0.0.0.0:55432->5432/tcp`; pytest includes Docker compose check | PostgreSQL is the first v1 Docker service; MinIO/Spark/Airflow are next. |
+| 1. Secrets and config | Done | 2026-06-02 | 2026-06-02 | `.venv\Scripts\python.exe -m stock_project.cli check-config --allow-missing-secrets` -> Config OK | v1 local Docker/PostgreSQL/MinIO config is in `.env.example`; API keys are only required for live ingestion. GCP config is out of v1 required path. |
+| 2. Docker Compose local platform | In Progress | 2026-06-02 |  | `docker compose ps` healthy for PostgreSQL and MinIO | PostgreSQL and MinIO are running locally. Spark/Airflow are pending. |
+| 3. MinIO object-store data lake | In Progress | 2026-06-02 |  | `check-object-store` wrote/read `s3://stock-lake/logs/smoke/...` | MinIO service, bucket init, S3 config, and Python smoke check exist. Spark S3A smoke remains. |
+| 4. Python dependencies and package layout | Done | 2026-06-02 | 2026-06-02 | `.venv\Scripts\python.exe -m pytest` -> 20 passed | `.venv` created, requirements installed, package installed editable. |
+| 4a. Local Docker support | Done | 2026-06-02 | 2026-06-02 | `docker compose ps` healthy; PostgreSQL `55432->5432`, MinIO `9000/9001`; pytest includes Docker compose checks | PostgreSQL and MinIO are implemented as v1 Docker services; Spark/Airflow are next. |
 | 5. PostgreSQL source database | Done | 2026-06-02 | 2026-06-02 | CLI loaded raw files; row counts: companies 15,521, exchanges 26, industries 1,494, market_statuses 16, regions 15 | `load-source-*` commands upsert raw sec-api and Alpha Vantage data into 5-table 3NF source schema. |
-| 6. Data lake layout | In Progress | 2026-06-02 |  | `show-lake-path` -> `/stock/raw/polygon/ohlcv/year=2024/month=01/day=02` | Existing path helper is HDFS-like/local. Needs S3/MinIO bucket URI support for v1. |
+| 6. Data lake layout | Done | 2026-06-02 | 2026-06-02 | `show-lake-path --backend s3a` -> `s3a://stock-lake/raw/polygon/ohlcv/year=2025/month=06/day=03` | Local/HDFS-like paths and S3A/MinIO URI helpers are implemented. |
 | 7. Real API ingestion | Blocked |  |  | CLI commands scaffolded; config check missing API keys | Requires `SEC_API_KEY`, `ALPHA_VANTAGE_API_KEY`, and `POLYGON_API_KEY`. |
 | 8. Spark Bronze/Silver processing | Pending |  |  |  | v1 target is Spark in Docker reading/writing MinIO with `s3a://` paths. |
 | 9. DuckDB Data Warehouse | Done | 2026-06-02 | 2026-06-02 | `init-duckdb` -> `DuckDB initialized at warehouse\stock.duckdb` | Galaxy Schema SQL created and executable. |
 | 10. Analytical marts | Done | 2026-06-02 | 2026-06-02 | DuckDB executed `sql/marts.sql` -> `marts ok` | Mart views compile; result validation waits for real loaded data. |
 | 11. Airflow DAGs | Pending |  |  | `dags/stock_elt_dag.py` created | v1 target is Airflow in Docker after MinIO/Spark jobs work directly. |
 | 12. Observability and failure handling | Done | 2026-06-02 | 2026-06-02 | `metadata.py`, `logging_utils.py`, ingestion failure metadata path | Structured metadata and JSON logging scaffold implemented. |
-| 13. Test suite and validation | Done | 2026-06-02 | 2026-06-02 | `.venv\Scripts\python.exe -m pytest` -> 12 passed | Unit tests cover config, lake paths, API client wrapper, parsers, quality, raw store. |
+| 13. Test suite and validation | Done | 2026-06-02 | 2026-06-02 | `.venv\Scripts\python.exe -m pytest` -> 20 passed | Unit tests cover config, Docker Compose, lake paths, API clients, parsers, quality, raw store, source loaders. |
 | 14. Final documentation | In Progress | 2026-06-02 |  | `README.md`, `docs/OPERATIONS.md` | Initial docs created; final ops docs need Docker MinIO/Spark/Airflow run evidence. |
 
 ## Implementation Checklist
@@ -44,23 +44,23 @@
   - [x] Implement environment config loader
   - [x] Fail clearly when required secrets are missing
   - [x] Add config validation command
-  - [ ] Add MinIO/S3 config: endpoint, access key, secret key, bucket
-  - [ ] Remove GCP values from v1 required config path
+  - [x] Add MinIO/S3 config: endpoint, access key, secret key, bucket
+  - [x] Remove GCP values from v1 required config path
 
 ### Step 2: Docker Compose local platform
 
 - [x] Start local PostgreSQL
-- [ ] Add MinIO service and console
+- [x] Add MinIO service and console
 - [ ] Add Spark master/worker or single Spark service
 - [ ] Add shared project volume for Spark jobs
-- [ ] Verify container-to-container networking
+- [x] Verify container-to-container networking for MinIO bucket init
 - [ ] Document service ports and health checks
 
 ### Step 3: MinIO object-store data lake
 
-- [ ] Create `stock-lake` bucket
-- [ ] Define S3 prefixes: `raw/`, `bronze/`, `silver/`, `gold/`, `logs/`
-- [ ] Add Python/CLI smoke test to write and read one object
+- [x] Create `stock-lake` bucket
+- [x] Define S3 prefixes: `raw/`, `bronze/`, `silver/`, `gold/`, `logs/`
+- [x] Add Python/CLI smoke test to write and read one object
 - [ ] Add Spark smoke test for `s3a://stock-lake/...`
 - [ ] Keep local `data_lake/` as a debug mirror only
 
@@ -78,7 +78,7 @@
   - [x] Document local Docker commands
   - [x] Verify Docker Compose configuration
   - [x] Verify `docker compose up -d postgres` and healthcheck
-  - [ ] Extend Docker Compose with MinIO
+  - [x] Extend Docker Compose with MinIO
   - [ ] Extend Docker Compose with Spark
 
 ### Step 5: PostgreSQL source database
@@ -94,8 +94,8 @@
   - [x] Add partition helpers
   - [x] Support local mirror paths for debugging
   - [x] Verify deterministic local/HDFS-like paths
-  - [ ] Add S3/MinIO URI builder
-  - [ ] Verify deterministic `s3a://stock-lake/...` paths
+  - [x] Add S3/MinIO URI builder
+  - [x] Verify deterministic `s3a://stock-lake/...` paths
 
 ### Step 7: Real API ingestion
 
@@ -162,3 +162,4 @@
 - 2026-06-02: Added Docker Compose support for local PostgreSQL so Step 5 can be developed and verified before the rest of the local platform is ready.
 - 2026-06-02: Implemented PostgreSQL source loaders for raw company and market status files; verified idempotent load into local PostgreSQL on port 55432.
 - 2026-06-02: Re-scoped v1 to run locally with Docker Compose. GCP Compute Engine and HDFS are deferred; MinIO replaces HDFS as the v1 data lake storage layer.
+- 2026-06-02: Added MinIO and bucket initialization to Docker Compose, configured S3/MinIO app settings, added S3A path building, and verified Python write/read smoke check against `stock-lake`.

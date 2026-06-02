@@ -13,6 +13,8 @@ def test_config_allows_bootstrap_without_secrets(monkeypatch):
 
     assert config.postgres_port == 5432
     assert config.hdfs_base_path == "/stock"
+    assert config.minio_bucket == "stock-lake"
+    assert config.minio_endpoint == "http://localhost:9000"
 
 
 def test_config_requires_secrets(monkeypatch):
@@ -22,6 +24,7 @@ def test_config_requires_secrets(monkeypatch):
         "ALPHA_VANTAGE_API_KEY",
         "POLYGON_API_KEY",
         "POSTGRES_PASSWORD",
+        "AWS_SECRET_ACCESS_KEY",
     ):
         monkeypatch.setenv(key, "")
 

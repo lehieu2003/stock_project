@@ -7,7 +7,8 @@ import sys
 
 from stock_project.config import AppConfig, ConfigError
 from stock_project.pipelines.raw_ingestion import ingest_companies, ingest_market_status, ingest_news, ingest_ohlcv
-from stock_project.storage.lake_paths import LakePathBuilder
+from stock_project.storage.lake_paths import LakePathBuilder, S3LakePathBuilder
+from stock_project.storage.object_store import check_object_store
 from stock_project.storage.source_db import load_source_companies, load_source_market_status
 from stock_project.warehouse_ops.duckdb import init_duckdb
 
@@ -26,12 +27,15 @@ def build_parser() -> argparse.ArgumentParser:
     init_db = subcommands.add_parser("init-duckdb", help="Initialize DuckDB warehouse schema")
     init_db.add_argument("--schema", default="sql/warehouse_schema.sql")
 
-    show_path = subcommands.add_parser("show-lake-path", help="Print a deterministic HDFS lake path")
+    show_path = subcommands.add_parser("show-lake-path", help="Print a deterministic data lake path")
     show_path.add_argument("--layer", required=True)
     show_path.add_argument("--source", required=True)
     show_path.add_argument("--dataset", required=True)
     show_path.add_argument("--date")
     show_path.add_argument("--snapshot-month")
+    show_path.add_argument("--backend", choices=["local", "s3a"], default="local")
+
+    subcommands.add_parser("check-object-store", help="Write/read one object through MinIO/S3")
 
     ingest_companies_parser = subcommands.add_parser("ingest-companies", help="Ingest company mapping from sec-api.io")
     ingest_companies_parser.add_argument("--exchange", required=True, choices=["NYSE", "NASDAQ", "nyse", "nasdaq"])
@@ -76,7 +80,12 @@ def main(argv: list[str] | None = None) -> int:
         if args.command == "show-lake-path":
             config = AppConfig.from_env(require_secrets=False)
             partition_date = date.fromisoformat(args.date) if args.date else None
-            path = LakePathBuilder(config.hdfs_base_path).dataset_path(
+            builder = (
+                S3LakePathBuilder(config.minio_bucket)
+                if args.backend == "s3a"
+                else LakePathBuilder(config.hdfs_base_path)
+            )
+            path = builder.dataset_path(
                 layer=args.layer,
                 source=args.source,
                 dataset=args.dataset,
@@ -84,6 +93,12 @@ def main(argv: list[str] | None = None) -> int:
                 snapshot_month=args.snapshot_month,
             )
             print(path)
+            return 0
+
+        if args.command == "check-object-store":
+            config = AppConfig.from_env(require_secrets=True)
+            result = check_object_store(config)
+            print(f"Object store OK: s3://{result.bucket}/{result.key}")
             return 0
 
         if args.command == "ingest-companies":

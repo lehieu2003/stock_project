@@ -58,3 +58,29 @@ class LocalLakePathBuilder:
             snapshot_month=snapshot_month,
         )
         return Path(hdfs_like)
+
+
+@dataclass(frozen=True)
+class S3LakePathBuilder:
+    bucket: str
+    scheme: str = "s3a"
+
+    def dataset_path(
+        self,
+        layer: str,
+        source: str,
+        dataset: str,
+        partition_date: date | None = None,
+        snapshot_month: str | None = None,
+    ) -> str:
+        bucket = self.bucket.strip().strip("/")
+        if not bucket:
+            raise ValueError("S3 bucket must not be empty")
+        prefix = LakePathBuilder("").dataset_path(
+            layer=layer,
+            source=source,
+            dataset=dataset,
+            partition_date=partition_date,
+            snapshot_month=snapshot_month,
+        ).lstrip("/")
+        return f"{self.scheme}://{bucket}/{prefix}"

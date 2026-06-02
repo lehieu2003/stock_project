@@ -26,6 +26,7 @@ stock_project/
     lake_paths.py         Local and future MinIO/S3 data lake path builders.
     raw_store.py          Local raw JSON writer.
     metadata.py           JSONL run metadata writer.
+    object_store.py       MinIO/S3 smoke checks.
     source_db.py          PostgreSQL source-table loaders and upserts.
 
   warehouse_ops/          Analytical warehouse setup/load helpers.
