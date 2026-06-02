@@ -13,14 +13,14 @@
 |---|---|---:|---:|---|---|
 | 0. Project bootstrap and tracking docs | Done | 2026-06-02 | 2026-06-02 | `Get-ChildItem`; files created under docs/config/src/dags/sql/tests/data_lake | Repo scaffold, README, ignore rules, and tracker created. |
 | 1. Secrets and config | Done | 2026-06-02 | 2026-06-02 | `.venv\Scripts\python.exe -m stock_project.cli check-config --allow-missing-secrets` -> Config OK | v1 local Docker/PostgreSQL/MinIO config is in `.env.example`; API keys are only required for live ingestion. GCP config is out of v1 required path. |
-| 2. Docker Compose local platform | In Progress | 2026-06-02 |  | `docker compose ps` healthy for PostgreSQL and MinIO | PostgreSQL and MinIO are running locally. Spark/Airflow are pending. |
-| 3. MinIO object-store data lake | In Progress | 2026-06-02 |  | `check-object-store` wrote/read `s3://stock-lake/logs/smoke/...` | MinIO service, bucket init, S3 config, and Python smoke check exist. Spark S3A smoke remains. |
+| 2. Docker Compose local platform | In Progress | 2026-06-02 |  | `docker compose ps` healthy for PostgreSQL, MinIO, and Spark | PostgreSQL, MinIO, and Spark are running locally. Airflow is pending. |
+| 3. MinIO object-store data lake | Done | 2026-06-02 | 2026-06-02 | Python smoke wrote/read `s3://stock-lake/logs/smoke/...`; Spark smoke wrote/read `s3a://stock-lake/logs/spark_smoke/...` | MinIO service, bucket init, S3 config, Python smoke, and Spark S3A smoke are verified. |
 | 4. Python dependencies and package layout | Done | 2026-06-02 | 2026-06-02 | `.venv\Scripts\python.exe -m pytest` -> 20 passed | `.venv` created, requirements installed, package installed editable. |
 | 4a. Local Docker support | Done | 2026-06-02 | 2026-06-02 | `docker compose ps` healthy; PostgreSQL `55432->5432`, MinIO `9000/9001`; pytest includes Docker compose checks | PostgreSQL and MinIO are implemented as v1 Docker services; Spark/Airflow are next. |
 | 5. PostgreSQL source database | Done | 2026-06-02 | 2026-06-02 | CLI loaded raw files; row counts: companies 15,521, exchanges 26, industries 1,494, market_statuses 16, regions 15 | `load-source-*` commands upsert raw sec-api and Alpha Vantage data into 5-table 3NF source schema. |
 | 6. Data lake layout | Done | 2026-06-02 | 2026-06-02 | `show-lake-path --backend s3a` -> `s3a://stock-lake/raw/polygon/ohlcv/year=2025/month=06/day=03` | Local/HDFS-like paths and S3A/MinIO URI helpers are implemented. |
 | 7. Real API ingestion | Blocked |  |  | CLI commands scaffolded; config check missing API keys | Requires `SEC_API_KEY`, `ALPHA_VANTAGE_API_KEY`, and `POLYGON_API_KEY`. |
-| 8. Spark Bronze/Silver processing | Pending |  |  |  | v1 target is Spark in Docker reading/writing MinIO with `s3a://` paths. |
+| 8. Spark Bronze/Silver processing | In Progress | 2026-06-02 |  | Spark smoke wrote/read Parquet through `s3a://stock-lake/logs/spark_smoke/...` | Spark Docker runtime and S3A access are verified. Bronze/Silver jobs are next. |
 | 9. DuckDB Data Warehouse | Done | 2026-06-02 | 2026-06-02 | `init-duckdb` -> `DuckDB initialized at warehouse\stock.duckdb` | Galaxy Schema SQL created and executable. |
 | 10. Analytical marts | Done | 2026-06-02 | 2026-06-02 | DuckDB executed `sql/marts.sql` -> `marts ok` | Mart views compile; result validation waits for real loaded data. |
 | 11. Airflow DAGs | Pending |  |  | `dags/stock_elt_dag.py` created | v1 target is Airflow in Docker after MinIO/Spark jobs work directly. |
@@ -51,8 +51,8 @@
 
 - [x] Start local PostgreSQL
 - [x] Add MinIO service and console
-- [ ] Add Spark master/worker or single Spark service
-- [ ] Add shared project volume for Spark jobs
+- [x] Add Spark master/worker or single Spark service
+- [x] Add shared project volume for Spark jobs
 - [x] Verify container-to-container networking for MinIO bucket init
 - [ ] Document service ports and health checks
 
@@ -61,8 +61,8 @@
 - [x] Create `stock-lake` bucket
 - [x] Define S3 prefixes: `raw/`, `bronze/`, `silver/`, `gold/`, `logs/`
 - [x] Add Python/CLI smoke test to write and read one object
-- [ ] Add Spark smoke test for `s3a://stock-lake/...`
-- [ ] Keep local `data_lake/` as a debug mirror only
+- [x] Add Spark smoke test for `s3a://stock-lake/...`
+- [x] Keep local `data_lake/` as a debug mirror only
 
 ### Step 4: Python dependencies and package layout
 
@@ -79,7 +79,7 @@
   - [x] Verify Docker Compose configuration
   - [x] Verify `docker compose up -d postgres` and healthcheck
   - [x] Extend Docker Compose with MinIO
-  - [ ] Extend Docker Compose with Spark
+  - [x] Extend Docker Compose with Spark
 
 ### Step 5: PostgreSQL source database
 
@@ -106,12 +106,12 @@
 
 ### Step 8: Spark Bronze/Silver processing
 
-- [ ] Add Docker Spark runtime
-- [ ] Configure Spark S3A access to MinIO
+- [x] Add Docker Spark runtime
+- [x] Configure Spark S3A access to MinIO
 - [ ] Parse raw JSON from MinIO to normalized bronze Parquet
 - [ ] Clean and deduplicate records into silver Parquet
 - [ ] Add data quality checks
-- [ ] Verify Spark job with local Docker services
+- [x] Verify Spark job with local Docker services
 
 ### Step 9: DuckDB Data Warehouse
 
@@ -163,3 +163,4 @@
 - 2026-06-02: Implemented PostgreSQL source loaders for raw company and market status files; verified idempotent load into local PostgreSQL on port 55432.
 - 2026-06-02: Re-scoped v1 to run locally with Docker Compose. GCP Compute Engine and HDFS are deferred; MinIO replaces HDFS as the v1 data lake storage layer.
 - 2026-06-02: Added MinIO and bucket initialization to Docker Compose, configured S3/MinIO app settings, added S3A path building, and verified Python write/read smoke check against `stock-lake`.
+- 2026-06-02: Added Spark Docker service and Spark MinIO smoke script for writing/reading Parquet through `s3a://stock-lake/...`.

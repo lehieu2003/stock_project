@@ -21,3 +21,12 @@ def test_docker_compose_defines_minio_services():
     assert "minio-init:" in compose
     assert "MINIO_BUCKET: ${MINIO_BUCKET:-stock-lake}" in compose
     assert 'mc mb --ignore-existing "local/$${MINIO_BUCKET}"' in compose
+
+
+def test_docker_compose_defines_spark_service():
+    compose = Path("docker-compose.yml").read_text(encoding="utf-8")
+
+    assert "spark:" in compose
+    assert "image: apache/spark:" in compose
+    assert "MINIO_INTERNAL_ENDPOINT: ${MINIO_INTERNAL_ENDPOINT:-http://minio:9000}" in compose
+    assert ".:/opt/stock_project" in compose

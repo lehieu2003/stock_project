@@ -2,9 +2,9 @@
 
 ## Version 1 Runtime
 
-Version 1 runs locally with Docker Compose. PostgreSQL and MinIO are available.
-MinIO replaces HDFS for the v1 data lake, and Spark should read/write Parquet
-through S3A paths such as `s3a://stock-lake/bronze/...`.
+Version 1 runs locally with Docker Compose. PostgreSQL, MinIO, and Spark are
+available. MinIO replaces HDFS for the v1 data lake, and Spark reads/writes
+Parquet through S3A paths such as `s3a://stock-lake/bronze/...`.
 
 GCP Compute Engine and HDFS are deferred until after the Docker pipeline works
 end to end.
@@ -12,8 +12,9 @@ end to end.
 Start the local platform pieces that exist today:
 
 ```powershell
-docker compose up -d postgres minio minio-init
+docker compose up -d postgres minio minio-init spark
 python -m stock_project.cli check-object-store
+docker compose run --rm spark /opt/spark/bin/spark-submit --master local[*] --packages org.apache.hadoop:hadoop-aws:3.3.4 scripts/spark_minio_smoke.py
 ```
 
 MinIO endpoints:
@@ -21,6 +22,9 @@ MinIO endpoints:
 - S3 API: `http://localhost:9000`
 - Console: `http://localhost:9001`
 - Bucket: `stock-lake`
+
+Spark runs as a Docker Compose service for v1 smoke tests. Use `local[*]`
+until the bronze/silver jobs need a standalone Spark master/worker topology.
 
 ## Backfill
 

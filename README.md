@@ -29,13 +29,13 @@ python -m stock_project.cli check-config
 
 ## Local Docker Services
 
-Docker Compose is the v1 runtime. PostgreSQL and MinIO are implemented first;
-Spark and Airflow are planned next.
+Docker Compose is the v1 runtime. PostgreSQL, MinIO, and Spark are implemented
+first; Airflow is planned next.
 
 Start PostgreSQL:
 
 ```powershell
-docker compose up -d postgres minio minio-init
+docker compose up -d postgres minio minio-init spark
 ```
 
 The container initializes the 5-table 3NF source schema from
@@ -57,6 +57,7 @@ python -m stock_project.cli check-object-store
 python -m stock_project.cli init-duckdb
 python -m stock_project.cli show-lake-path --layer raw --source polygon --dataset ohlcv --date 2024-01-02
 python -m stock_project.cli show-lake-path --backend s3a --layer raw --source polygon --dataset ohlcv --date 2024-01-02
+docker compose run --rm spark /opt/spark/bin/spark-submit --master local[*] --packages org.apache.hadoop:hadoop-aws:3.3.4 scripts/spark_minio_smoke.py
 python -m stock_project.cli ingest-companies --exchange NYSE
 python -m stock_project.cli ingest-market-status --snapshot-month 2024-06
 python -m stock_project.cli ingest-news --time-from 20240101T0000 --time-to 20240102T0000

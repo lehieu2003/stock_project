@@ -54,6 +54,7 @@ data_lake/        Local development mirror of raw/bronze/silver/gold/logs.
 sql/              PostgreSQL source schema, DuckDB warehouse schema, marts.
 dags/             Airflow DAG definitions.
 config/hadoop/    Legacy Hadoop XML templates kept for post-v1 reference.
+scripts/          Operational smoke tests and one-off local commands.
 tests/            Unit and smoke tests.
 docs/             Project plan, operations notes, and structure docs.
 ```
