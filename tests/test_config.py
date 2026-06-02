@@ -23,7 +23,7 @@ def test_config_requires_secrets(monkeypatch):
         "POLYGON_API_KEY",
         "POSTGRES_PASSWORD",
     ):
-        monkeypatch.delenv(key, raising=False)
+        monkeypatch.setenv(key, "")
 
     with pytest.raises(ConfigError) as excinfo:
         AppConfig.from_env(require_secrets=True)

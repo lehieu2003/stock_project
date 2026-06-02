@@ -37,14 +37,18 @@ class BaseApiClient:
         for attempt in range(1, self.retry_policy.attempts + 1):
             try:
                 response = self.session.get(url, params=params, timeout=self.timeout_seconds)
-                response.raise_for_status()
+                if response.status_code >= 400:
+                    raise ApiClientError(
+                        f"GET {path} failed with HTTP {response.status_code} after attempt {attempt}"
+                    )
                 return response.json()
-            except (requests.RequestException, ValueError) as exc:
+            except (requests.RequestException, ValueError, ApiClientError) as exc:
                 last_error = exc
                 if attempt == self.retry_policy.attempts:
                     break
                 time.sleep(self.retry_policy.backoff_seconds * attempt)
-        raise ApiClientError(f"GET {url} failed after {self.retry_policy.attempts} attempts") from last_error
+        message = str(last_error) if last_error else f"GET {path} failed"
+        raise ApiClientError(f"{message}; attempts={self.retry_policy.attempts}") from None
 
 
 class SecApiClient(BaseApiClient):
@@ -54,8 +58,8 @@ class SecApiClient(BaseApiClient):
 
     def list_companies_by_exchange(self, exchange: str) -> Any:
         return self.get_json(
-            "/mapping/exchange",
-            params={"exchange": exchange.upper(), "token": self.api_key},
+            f"/mapping/exchange/{exchange.lower()}",
+            params={"token": self.api_key},
         )
 
 
