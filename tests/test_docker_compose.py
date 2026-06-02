@@ -31,3 +31,18 @@ def test_docker_compose_defines_spark_service():
     assert "MINIO_INTERNAL_ENDPOINT: ${MINIO_INTERNAL_ENDPOINT:-http://minio:9000}" in compose
     assert ".:/opt/stock_project" in compose
     assert "PYTHONPATH: /opt/stock_project/src" in compose
+
+
+def test_docker_compose_defines_airflow_service():
+    compose = Path("docker-compose.yml").read_text(encoding="utf-8")
+
+    assert "airflow:" in compose
+    assert "image: apache/airflow:" in compose
+    assert "airflow users create" in compose
+    assert "AIRFLOW_ADMIN_USERNAME: ${AIRFLOW_ADMIN_USERNAME:-admin}" in compose
+    assert "AIRFLOW_ADMIN_PASSWORD: ${AIRFLOW_ADMIN_PASSWORD:-admin}" in compose
+    assert "AIRFLOW__CORE__DAGS_FOLDER: /opt/stock_project/dags" in compose
+    assert "DUCKDB_PATH: /opt/stock_project/warehouse/stock_airflow.duckdb" in compose
+    assert "docker>=7,<8" in compose
+    assert "/var/run/docker.sock:/var/run/docker.sock" in compose
+    assert "SPARK_CONTAINER_NAME: stock_project_spark" in compose

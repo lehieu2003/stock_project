@@ -1,12 +1,75 @@
 from __future__ import annotations
 
 from datetime import datetime
+import os
+import subprocess
 
 try:
     from airflow.decorators import dag, task
 except ImportError:
     dag = None
     task = None
+
+
+PROJECT_DIR = "/opt/stock_project"
+HADOOP_AWS_PACKAGE = "org.apache.hadoop:hadoop-aws:3.3.4"
+
+
+def _run_project_command(command: list[str]) -> str:
+    result = subprocess.run(
+        command,
+        cwd=PROJECT_DIR,
+        text=True,
+        capture_output=True,
+    )
+    if result.returncode != 0:
+        raise RuntimeError(
+            "\n".join(
+                part
+                for part in (
+                    f"Command failed: {' '.join(command)}",
+                    result.stdout.strip(),
+                    result.stderr.strip(),
+                )
+                if part
+            )
+        )
+    return result.stdout.strip()
+
+
+def _run_spark_script(script_path: str) -> str:
+    try:
+        import docker
+    except ImportError as exc:
+        raise RuntimeError("docker Python package is required for Airflow Spark orchestration") from exc
+
+    container_name = os.environ.get("SPARK_CONTAINER_NAME", "stock_project_spark")
+    client = docker.from_env()
+    container = client.containers.get(container_name)
+    command = [
+        "/opt/spark/bin/spark-submit",
+        "--master",
+        "local[*]",
+        "--packages",
+        HADOOP_AWS_PACKAGE,
+        script_path,
+    ]
+    result = container.exec_run(
+        command,
+        workdir=PROJECT_DIR,
+        environment={
+            "PYTHONPATH": f"{PROJECT_DIR}/src",
+            "AWS_ACCESS_KEY_ID": os.environ.get("AWS_ACCESS_KEY_ID", "stock_minio"),
+            "AWS_SECRET_ACCESS_KEY": os.environ.get("AWS_SECRET_ACCESS_KEY", "stock_minio_password"),
+            "AWS_REGION": os.environ.get("AWS_REGION", "us-east-1"),
+            "MINIO_INTERNAL_ENDPOINT": os.environ.get("MINIO_INTERNAL_ENDPOINT", "http://minio:9000"),
+            "MINIO_BUCKET": os.environ.get("MINIO_BUCKET", "stock-lake"),
+        },
+    )
+    output = result.output.decode("utf-8", errors="replace").strip()
+    if result.exit_code != 0:
+        raise RuntimeError(output)
+    return output
 
 
 if dag is not None:
@@ -16,56 +79,25 @@ if dag is not None:
         start_date=datetime(2024, 1, 1),
         schedule="@daily",
         catchup=False,
-        tags=["stock", "elt"],
+        tags=["stock", "elt", "minio", "spark", "duckdb"],
     )
     def stock_elt_daily():
         @task
-        def query_companies() -> str:
-            return "TODO: call python -m stock_project.cli ingest-companies for NYSE/NASDAQ"
+        def sync_raw_to_minio() -> str:
+            return _run_project_command(["python", "-m", "stock_project.cli", "sync-raw-to-object-store"])
 
         @task
-        def query_regions() -> str:
-            return "TODO: call python -m stock_project.cli ingest-market-status"
+        def run_bronze_ohlcv() -> str:
+            return _run_spark_script("scripts/spark_bronze_ohlcv.py")
 
         @task
-        def process_source_data(_raw_sources: list[str]) -> str:
-            return "TODO: normalize companies and regions/market status JSON"
+        def run_silver_ohlcv() -> str:
+            return _run_spark_script("scripts/spark_silver_ohlcv.py")
 
         @task
-        def load_postgres_source_db(_processed_source_data: str) -> str:
-            return "TODO: upsert normalized source records into PostgreSQL 3NF tables"
+        def load_duckdb_warehouse() -> str:
+            return _run_project_command(["python", "-m", "stock_project.cli", "load-warehouse-ohlcv"])
 
-        @task
-        def extract_postgres_changes(_postgres_load_result: str) -> str:
-            return "TODO: extract changed source rows from PostgreSQL"
-
-        @task
-        def convert_source_changes_to_parquet(_changes: str) -> str:
-            return "TODO: convert PostgreSQL changes to Parquet"
-
-        @task
-        def ingest_ohlcv() -> str:
-            return "TODO: call python -m stock_project.cli ingest-ohlcv"
-
-        @task
-        def ingest_news() -> str:
-            return "TODO: call python -m stock_project.cli ingest-news"
-
-        @task
-        def transform_silver() -> str:
-            return "TODO: load Parquet to HDFS, then run Spark transformations"
-
-        @task
-        def load_warehouse() -> str:
-            return "TODO: load curated Parquet into DuckDB"
-
-        source_changes = convert_source_changes_to_parquet(
-            extract_postgres_changes(
-                load_postgres_source_db(
-                    process_source_data([query_companies(), query_regions()])
-                )
-            )
-        )
-        [source_changes, ingest_ohlcv(), ingest_news()] >> transform_silver() >> load_warehouse()
+        sync_raw_to_minio() >> run_bronze_ohlcv() >> run_silver_ohlcv() >> load_duckdb_warehouse()
 
     stock_elt_daily()

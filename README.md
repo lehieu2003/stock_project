@@ -35,7 +35,7 @@ first; Airflow is planned next.
 Start PostgreSQL:
 
 ```powershell
-docker compose up -d postgres minio minio-init spark
+docker compose up -d postgres minio minio-init spark airflow
 ```
 
 The container initializes the 5-table 3NF source schema from

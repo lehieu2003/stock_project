@@ -12,7 +12,7 @@ end to end.
 Start the local platform pieces that exist today:
 
 ```powershell
-docker compose up -d postgres minio minio-init spark
+docker compose up -d postgres minio minio-init spark airflow
 python -m stock_project.cli check-object-store
 python -m stock_project.cli sync-raw-to-object-store
 docker compose run --rm spark /opt/spark/bin/spark-submit --master local[*] --packages org.apache.hadoop:hadoop-aws:3.3.4 scripts/spark_minio_smoke.py
@@ -35,6 +35,16 @@ The first silver job validates OHLCV price ranges, removes duplicate
 `ticker`/`trading_date` rows, and writes `silver/polygon/ohlcv`.
 The warehouse loader reads Silver OHLCV parquet from MinIO and loads DuckDB
 `dim_companies`, `dim_times`, and `fact_candles`.
+The Airflow container writes its DuckDB runtime file to
+`warehouse/stock_airflow.duckdb` so it does not collide with a local
+`warehouse/stock.duckdb` file opened in VS Code.
+
+Airflow UI:
+
+- URL: `http://localhost:8080`
+- DAG: `stock_elt_daily`
+- Password: see `airflow_home/standalone_admin_password.txt` inside the
+  Airflow volume, or the container startup logs.
 
 ## Backfill
 
