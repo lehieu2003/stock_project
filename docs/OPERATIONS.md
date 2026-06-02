@@ -14,7 +14,10 @@ Start the local platform pieces that exist today:
 ```powershell
 docker compose up -d postgres minio minio-init spark
 python -m stock_project.cli check-object-store
+python -m stock_project.cli sync-raw-to-object-store
 docker compose run --rm spark /opt/spark/bin/spark-submit --master local[*] --packages org.apache.hadoop:hadoop-aws:3.3.4 scripts/spark_minio_smoke.py
+docker compose run --rm spark /opt/spark/bin/spark-submit --master local[*] --packages org.apache.hadoop:hadoop-aws:3.3.4 scripts/spark_bronze_ohlcv.py
+docker compose run --rm spark /opt/spark/bin/spark-submit --master local[*] --packages org.apache.hadoop:hadoop-aws:3.3.4 scripts/spark_silver_ohlcv.py
 ```
 
 MinIO endpoints:
@@ -25,6 +28,10 @@ MinIO endpoints:
 
 Spark runs as a Docker Compose service for v1 smoke tests. Use `local[*]`
 until the bronze/silver jobs need a standalone Spark master/worker topology.
+The first bronze job normalizes Polygon daily OHLCV JSON from
+`raw/polygon/ohlcv/...` into partitioned Parquet at `bronze/polygon/ohlcv`.
+The first silver job validates OHLCV price ranges, removes duplicate
+`ticker`/`trading_date` rows, and writes `silver/polygon/ohlcv`.
 
 ## Backfill
 

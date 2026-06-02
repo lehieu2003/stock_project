@@ -20,7 +20,7 @@
 | 5. PostgreSQL source database | Done | 2026-06-02 | 2026-06-02 | CLI loaded raw files; row counts: companies 15,521, exchanges 26, industries 1,494, market_statuses 16, regions 15 | `load-source-*` commands upsert raw sec-api and Alpha Vantage data into 5-table 3NF source schema. |
 | 6. Data lake layout | Done | 2026-06-02 | 2026-06-02 | `show-lake-path --backend s3a` -> `s3a://stock-lake/raw/polygon/ohlcv/year=2025/month=06/day=03` | Local/HDFS-like paths and S3A/MinIO URI helpers are implemented. |
 | 7. Real API ingestion | Blocked |  |  | CLI commands scaffolded; config check missing API keys | Requires `SEC_API_KEY`, `ALPHA_VANTAGE_API_KEY`, and `POLYGON_API_KEY`. |
-| 8. Spark Bronze/Silver processing | In Progress | 2026-06-02 |  | Spark smoke wrote/read Parquet through `s3a://stock-lake/logs/spark_smoke/...` | Spark Docker runtime and S3A access are verified. Bronze/Silver jobs are next. |
+| 8. Spark Bronze/Silver processing | In Progress | 2026-06-02 |  | Spark smoke wrote/read Parquet through `s3a://stock-lake/logs/spark_smoke/...`; first OHLCV bronze and silver jobs added | Spark Docker runtime and S3A access are verified. Polygon OHLCV bronze/silver is the first vertical slice. |
 | 9. DuckDB Data Warehouse | Done | 2026-06-02 | 2026-06-02 | `init-duckdb` -> `DuckDB initialized at warehouse\stock.duckdb` | Galaxy Schema SQL created and executable. |
 | 10. Analytical marts | Done | 2026-06-02 | 2026-06-02 | DuckDB executed `sql/marts.sql` -> `marts ok` | Mart views compile; result validation waits for real loaded data. |
 | 11. Airflow DAGs | Pending |  |  | `dags/stock_elt_dag.py` created | v1 target is Airflow in Docker after MinIO/Spark jobs work directly. |
@@ -108,9 +108,9 @@
 
 - [x] Add Docker Spark runtime
 - [x] Configure Spark S3A access to MinIO
-- [ ] Parse raw JSON from MinIO to normalized bronze Parquet
-- [ ] Clean and deduplicate records into silver Parquet
-- [ ] Add data quality checks
+- [x] Parse raw Polygon OHLCV JSON from MinIO to normalized bronze Parquet
+- [x] Clean and deduplicate Polygon OHLCV records into silver Parquet
+- [x] Add OHLCV data quality checks
 - [x] Verify Spark job with local Docker services
 
 ### Step 9: DuckDB Data Warehouse
@@ -164,3 +164,5 @@
 - 2026-06-02: Re-scoped v1 to run locally with Docker Compose. GCP Compute Engine and HDFS are deferred; MinIO replaces HDFS as the v1 data lake storage layer.
 - 2026-06-02: Added MinIO and bucket initialization to Docker Compose, configured S3/MinIO app settings, added S3A path building, and verified Python write/read smoke check against `stock-lake`.
 - 2026-06-02: Added Spark Docker service and Spark MinIO smoke script for writing/reading Parquet through `s3a://stock-lake/...`.
+- 2026-06-02: Added local raw-to-MinIO sync and the first Spark bronze job for Polygon daily OHLCV.
+- 2026-06-02: Added the first Spark silver job for validated, deduplicated Polygon daily OHLCV Parquet.

@@ -8,7 +8,7 @@ import sys
 from stock_project.config import AppConfig, ConfigError
 from stock_project.pipelines.raw_ingestion import ingest_companies, ingest_market_status, ingest_news, ingest_ohlcv
 from stock_project.storage.lake_paths import LakePathBuilder, S3LakePathBuilder
-from stock_project.storage.object_store import check_object_store
+from stock_project.storage.object_store import check_object_store, sync_local_raw_to_object_store
 from stock_project.storage.source_db import load_source_companies, load_source_market_status
 from stock_project.warehouse_ops.duckdb import init_duckdb
 
@@ -36,6 +36,7 @@ def build_parser() -> argparse.ArgumentParser:
     show_path.add_argument("--backend", choices=["local", "s3a"], default="local")
 
     subcommands.add_parser("check-object-store", help="Write/read one object through MinIO/S3")
+    subcommands.add_parser("sync-raw-to-object-store", help="Upload local data_lake/raw JSON files to MinIO/S3")
 
     ingest_companies_parser = subcommands.add_parser("ingest-companies", help="Ingest company mapping from sec-api.io")
     ingest_companies_parser.add_argument("--exchange", required=True, choices=["NYSE", "NASDAQ", "nyse", "nasdaq"])
@@ -99,6 +100,12 @@ def main(argv: list[str] | None = None) -> int:
             config = AppConfig.from_env(require_secrets=True)
             result = check_object_store(config)
             print(f"Object store OK: s3://{result.bucket}/{result.key}")
+            return 0
+
+        if args.command == "sync-raw-to-object-store":
+            config = AppConfig.from_env(require_secrets=True)
+            result = sync_local_raw_to_object_store(config)
+            print(f"Synced {result.files} files to s3://{result.bucket}/{result.prefix}")
             return 0
 
         if args.command == "ingest-companies":

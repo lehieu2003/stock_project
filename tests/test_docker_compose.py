@@ -30,3 +30,4 @@ def test_docker_compose_defines_spark_service():
     assert "image: apache/spark:" in compose
     assert "MINIO_INTERNAL_ENDPOINT: ${MINIO_INTERNAL_ENDPOINT:-http://minio:9000}" in compose
     assert ".:/opt/stock_project" in compose
+    assert "PYTHONPATH: /opt/stock_project/src" in compose

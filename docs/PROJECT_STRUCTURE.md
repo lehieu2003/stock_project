@@ -22,6 +22,9 @@ stock_project/
     parsers.py            Raw provider payload -> typed Python records.
     quality.py            Data quality validators.
 
+  spark_ops/              Shared helpers for Docker Spark jobs.
+    minio.py              Spark S3A configuration and S3A path helpers.
+
   storage/                Storage adapters and path conventions.
     lake_paths.py         Local and future MinIO/S3 data lake path builders.
     raw_store.py          Local raw JSON writer.

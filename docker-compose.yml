@@ -75,6 +75,7 @@ services:
       MINIO_BUCKET: ${MINIO_BUCKET:-stock-lake}
       SPARK_SUBMIT_OPTS: "-Divy.cache.dir=/tmp/.ivy2 -Divy.home=/tmp/.ivy2"
       HOME: /tmp
+      PYTHONPATH: /opt/stock_project/src
     volumes:
       - .:/opt/stock_project
       - spark_ivy_cache:/tmp/.ivy2
