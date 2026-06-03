@@ -69,6 +69,7 @@ python -m stock_project.cli load-warehouse-news
 python -m stock_project.cli refresh-marts
 python -m stock_project.cli validate-warehouse
 python -m stock_project.cli export-marts --refresh
+python -m http.server 8088
 python -m stock_project.cli ingest-companies --exchange NYSE
 python -m stock_project.cli ingest-market-status --snapshot-month 2024-06
 python -m stock_project.cli ingest-news --time-from 20240101T0000 --time-to 20240102T0000
@@ -80,6 +81,9 @@ By default it skips live API calls and uses existing local raw files. Set
 `AIRFLOW_ENABLE_LIVE_INGESTION=true` and choose `AIRFLOW_LIVE_INGEST_DATASETS`
 in `.env` when you want the DAG to pull fresh raw data before syncing to
 MinIO. Company and market-status source loads live in `stock_source_monthly`.
+
+The static dashboard lives in `dashboard_report/`. After exporting marts, serve
+the repo root and open `http://localhost:8088/dashboard_report/`.
 
 ## Architecture
 

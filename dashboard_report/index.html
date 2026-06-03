@@ -1,0 +1,137 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Stock Pipeline Dashboard</title>
+    <link rel="stylesheet" href="styles.css" />
+  </head>
+  <body>
+    <main class="app-shell">
+      <header class="topbar">
+        <div>
+          <p class="eyebrow">DuckDB marts</p>
+          <h1>Stock Market Intelligence</h1>
+        </div>
+        <div class="status-strip" aria-live="polite">
+          <span id="dataStatus">Loading mart exports</span>
+          <span id="lastRefresh">--</span>
+        </div>
+      </header>
+
+      <section class="control-band" aria-label="Dashboard filters">
+        <label>
+          Ticker
+          <select id="tickerFilter"></select>
+        </label>
+        <label>
+          Topic
+          <select id="topicFilter"></select>
+        </label>
+        <label>
+          Sentiment
+          <select id="sentimentFilter">
+            <option value="all">All labels</option>
+            <option value="Bullish">Bullish</option>
+            <option value="Somewhat-Bullish">Somewhat-Bullish</option>
+            <option value="Neutral">Neutral</option>
+            <option value="Somewhat-Bearish">Somewhat-Bearish</option>
+            <option value="Bearish">Bearish</option>
+          </select>
+        </label>
+      </section>
+
+      <section class="metric-grid" aria-label="Pipeline metrics">
+        <article>
+          <span>Price rows</span>
+          <strong id="priceRows">0</strong>
+        </article>
+        <article>
+          <span>News links</span>
+          <strong id="newsRows">0</strong>
+        </article>
+        <article>
+          <span>Topic signals</span>
+          <strong id="topicRows">0</strong>
+        </article>
+        <article>
+          <span>Avg ticker score</span>
+          <strong id="avgScore">0.000</strong>
+        </article>
+      </section>
+
+      <section class="content-grid">
+        <article class="panel price-panel">
+          <div class="panel-title">
+            <div>
+              <p class="eyebrow">OHLCV</p>
+              <h2>Price Trend</h2>
+            </div>
+            <span id="priceCaption"></span>
+          </div>
+          <canvas id="priceCanvas" width="900" height="360" aria-label="Price trend chart"></canvas>
+        </article>
+
+        <article class="panel sentiment-panel">
+          <div class="panel-title">
+            <div>
+              <p class="eyebrow">Ticker sentiment</p>
+              <h2>Signal Distribution</h2>
+            </div>
+            <span id="sentimentCaption"></span>
+          </div>
+          <canvas id="sentimentCanvas" width="640" height="360" aria-label="Ticker sentiment chart"></canvas>
+        </article>
+      </section>
+
+      <section class="content-grid lower-grid">
+        <article class="panel">
+          <div class="panel-title">
+            <div>
+              <p class="eyebrow">Topics</p>
+              <h2>Topic Heat</h2>
+            </div>
+          </div>
+          <div id="topicHeat" class="topic-heat"></div>
+        </article>
+
+        <article class="panel">
+          <div class="panel-title">
+            <div>
+              <p class="eyebrow">Sectors</p>
+              <h2>Performance</h2>
+            </div>
+          </div>
+          <div id="sectorList" class="sector-list"></div>
+        </article>
+      </section>
+
+      <section class="panel table-panel">
+        <div class="panel-title">
+          <div>
+            <p class="eyebrow">News tape</p>
+            <h2>Latest Ticker Sentiment</h2>
+          </div>
+          <span id="tableCount"></span>
+        </div>
+        <div class="table-wrap">
+          <table>
+            <thead>
+              <tr>
+                <th>Ticker</th>
+                <th>Time</th>
+                <th>Source</th>
+                <th>Label</th>
+                <th>Score</th>
+                <th>Relevance</th>
+              </tr>
+            </thead>
+            <tbody id="sentimentTable"></tbody>
+          </table>
+        </div>
+      </section>
+    </main>
+
+    <script src="app.js"></script>
+  </body>
+</html>

@@ -16,13 +16,19 @@ created by the pipeline:
 
 ## Recommended Shape
 
-Use a small static frontend under a future `dashboard/` directory:
+Use a small static frontend under `dashboard_report/`:
 
 ```text
-dashboard/
+dashboard_report/
   index.html
   styles.css
   app.js
+```
+
+The data remains generated under `dashboard/data/`:
+
+```text
+dashboard/
   data/
     price_trends.json
     ticker_sentiment.json
@@ -58,6 +64,5 @@ python -m stock_project.cli export-marts --refresh
 
 ## Next Implementation Slice
 
-1. Create the static `dashboard/` HTML/CSS/JS shell.
-2. Add a dashboard smoke test that verifies the UI can load exported JSON.
-3. Document how to open the dashboard locally.
+1. Add a richer dashboard smoke test that verifies the UI can load exported JSON in a browser.
+2. Document how to open the dashboard locally.

@@ -25,6 +25,7 @@ python -m stock_project.cli load-warehouse-news
 python -m stock_project.cli refresh-marts
 python -m stock_project.cli validate-warehouse
 python -m stock_project.cli export-marts --refresh
+python -m http.server 8088
 ```
 
 MinIO endpoints:
@@ -51,6 +52,8 @@ marts to verify that the core warehouse tables and daily analytical marts are
 present and non-empty.
 Run `export-marts` to write dashboard-ready JSON files under
 `dashboard/data/`.
+Serve the repository root and open `http://localhost:8088/dashboard_report/` to
+view the static dashboard.
 The Airflow container writes its DuckDB runtime file to the mounted project
 folder at `/opt/stock_project/warehouse/stock_airflow.duckdb`, which appears on
 Windows as `warehouse/stock_airflow.duckdb`. Close any VS Code DuckDB connection
