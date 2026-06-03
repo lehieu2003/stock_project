@@ -34,13 +34,25 @@ def _env_or_default(name: str, default: str) -> str:
     return value.strip()
 
 
+def _env_int(name: str, default: int) -> int:
+    value = os.environ.get(name)
+    if value is None or not value.strip():
+        return default
+    return int(value)
+
+
 def _run_project_command(command: list[str]) -> str:
-    result = subprocess.run(
-        command,
-        cwd=PROJECT_DIR,
-        text=True,
-        capture_output=True,
-    )
+    timeout_seconds = _env_int("AIRFLOW_COMMAND_TIMEOUT_SECONDS", 600)
+    try:
+        result = subprocess.run(
+            command,
+            cwd=PROJECT_DIR,
+            text=True,
+            capture_output=True,
+            timeout=timeout_seconds,
+        )
+    except subprocess.TimeoutExpired as exc:
+        raise RuntimeError(f"Command timed out after {timeout_seconds}s: {' '.join(command)}") from exc
     if result.returncode != 0:
         raise RuntimeError(
             "\n".join(
@@ -107,35 +119,8 @@ if dag is not None:
                 return "Live raw ingestion skipped; using existing local raw files"
 
             datasets = {item.lower() for item in _env_csv("AIRFLOW_LIVE_INGEST_DATASETS", "ohlcv")}
+            datasets &= {"ohlcv", "news"}
             outputs: list[str] = []
-
-            if "companies" in datasets:
-                for exchange in _env_csv("AIRFLOW_COMPANY_EXCHANGES", "NASDAQ"):
-                    outputs.append(
-                        _run_project_command(
-                            ["python", "-m", "stock_project.cli", "ingest-companies", "--exchange", exchange]
-                        )
-                    )
-                outputs.append(_run_project_command(["python", "-m", "stock_project.cli", "load-source-companies"]))
-
-            if "market_status" in datasets:
-                snapshot_month = _env_or_default(
-                    "AIRFLOW_MARKET_STATUS_SNAPSHOT_MONTH",
-                    datetime.now(timezone.utc).strftime("%Y-%m"),
-                )
-                outputs.append(
-                    _run_project_command(
-                        [
-                            "python",
-                            "-m",
-                            "stock_project.cli",
-                            "ingest-market-status",
-                            "--snapshot-month",
-                            snapshot_month,
-                        ]
-                    )
-                )
-                outputs.append(_run_project_command(["python", "-m", "stock_project.cli", "load-source-market-status"]))
 
             if "news" in datasets:
                 command = [
@@ -205,3 +190,54 @@ if dag is not None:
         )
 
     stock_elt_daily()
+
+    @dag(
+        dag_id="stock_source_monthly",
+        start_date=datetime(2024, 1, 1),
+        schedule="@monthly",
+        catchup=False,
+        tags=["stock", "source", "postgres", "monthly"],
+    )
+    def stock_source_monthly():
+        @task
+        def ingest_companies_to_source() -> str:
+            if not _env_bool("AIRFLOW_ENABLE_MONTHLY_SOURCE_INGESTION", default=False):
+                return "Monthly company ingestion skipped"
+
+            outputs: list[str] = []
+            for exchange in _env_csv("AIRFLOW_COMPANY_EXCHANGES", "NASDAQ"):
+                outputs.append(
+                    _run_project_command(
+                        ["python", "-m", "stock_project.cli", "ingest-companies", "--exchange", exchange]
+                    )
+                )
+            outputs.append(_run_project_command(["python", "-m", "stock_project.cli", "load-source-companies"]))
+            return "\n".join(outputs)
+
+        @task
+        def ingest_market_status_to_source() -> str:
+            if not _env_bool("AIRFLOW_ENABLE_MONTHLY_SOURCE_INGESTION", default=False):
+                return "Monthly market status ingestion skipped"
+
+            snapshot_month = _env_or_default(
+                "AIRFLOW_MARKET_STATUS_SNAPSHOT_MONTH",
+                datetime.now(timezone.utc).strftime("%Y-%m"),
+            )
+            outputs = [
+                _run_project_command(
+                    [
+                        "python",
+                        "-m",
+                        "stock_project.cli",
+                        "ingest-market-status",
+                        "--snapshot-month",
+                        snapshot_month,
+                    ]
+                ),
+                _run_project_command(["python", "-m", "stock_project.cli", "load-source-market-status"]),
+            ]
+            return "\n".join(outputs)
+
+        ingest_companies_to_source() >> ingest_market_status_to_source()
+
+    stock_source_monthly()

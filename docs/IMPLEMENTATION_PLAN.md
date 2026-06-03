@@ -19,11 +19,11 @@
 | 4a. Local Docker support | Done | 2026-06-02 | 2026-06-02 | `docker compose ps` healthy; PostgreSQL `55432->5432`, MinIO `9000/9001`; pytest includes Docker compose checks | PostgreSQL and MinIO are implemented as v1 Docker services; Spark/Airflow are next. |
 | 5. PostgreSQL source database | Done | 2026-06-02 | 2026-06-02 | CLI loaded raw files; row counts: companies 15,521, exchanges 26, industries 1,494, market_statuses 16, regions 15 | `load-source-*` commands upsert raw sec-api and Alpha Vantage data into 5-table 3NF source schema. |
 | 6. Data lake layout | Done | 2026-06-02 | 2026-06-02 | `show-lake-path --backend s3a` -> `s3a://stock-lake/raw/polygon/ohlcv/year=2025/month=06/day=03` | Local/HDFS-like paths and S3A/MinIO URI helpers are implemented. |
-| 7. Real API ingestion | In Progress | 2026-06-03 |  | Airflow live ingestion task added behind `AIRFLOW_ENABLE_LIVE_INGESTION`; config still requires API keys for real calls | Requires `SEC_API_KEY`, `ALPHA_VANTAGE_API_KEY`, and `POLYGON_API_KEY` to verify live API calls. |
+| 7. Real API ingestion | In Progress | 2026-06-03 |  | Airflow live ingestion task added behind env flags; daily `ohlcv,news` run verified with real API keys | Source monthly live calls remain optional because company loads are larger. |
 | 8. Spark Bronze/Silver processing | In Progress | 2026-06-02 |  | Spark smoke wrote/read Parquet through `s3a://stock-lake/logs/spark_smoke/...`; first OHLCV bronze and silver jobs added | Spark Docker runtime and S3A access are verified. Polygon OHLCV bronze/silver is the first vertical slice. |
 | 9. DuckDB Data Warehouse | In Progress | 2026-06-02 |  | `init-duckdb` -> `DuckDB initialized at warehouse\stock.duckdb`; Silver OHLCV loader added | Galaxy Schema SQL is executable; first fact load path is implemented. |
 | 10. Analytical marts | Done | 2026-06-02 | 2026-06-03 | `refresh-marts` -> `mart_price_trends=1` after Silver OHLCV warehouse load | v1 gold layer is DuckDB mart views. |
-| 11. Airflow DAGs | In Progress | 2026-06-02 |  | Docker Airflow service and `stock_elt_daily` DAG added | DAG orchestrates optional live raw ingestion, raw sync, Spark bronze, Spark silver, DuckDB load, and mart refresh. Runtime UI verification remains. |
+| 11. Airflow DAGs | In Progress | 2026-06-02 |  | Docker Airflow service, `stock_elt_daily`, and `stock_source_monthly` DAGs added | Daily DAG handles optional OHLCV/news ingestion through marts; monthly source DAG handles companies and market status. Runtime UI verification remains. |
 | 12. Observability and failure handling | Done | 2026-06-02 | 2026-06-02 | `metadata.py`, `logging_utils.py`, ingestion failure metadata path | Structured metadata and JSON logging scaffold implemented. |
 | 13. Test suite and validation | Done | 2026-06-02 | 2026-06-02 | `.venv\Scripts\python.exe -m pytest` -> 20 passed | Unit tests cover config, Docker Compose, lake paths, API clients, parsers, quality, raw store, source loaders. |
 | 14. Final documentation | In Progress | 2026-06-02 |  | `README.md`, `docs/OPERATIONS.md` | Initial docs created; final ops docs need Docker MinIO/Spark/Airflow run evidence. |
@@ -103,7 +103,8 @@
   - [x] Add retry/backoff/timeouts
   - [x] Persist raw responses
 - [x] Add optional Airflow live ingestion task
-- [ ] Verify sample calls with real API keys
+- [x] Verify daily OHLCV/news sample calls with real API keys
+- [ ] Verify monthly source sample calls with real API keys
 
 ### Step 8: Spark Bronze/Silver processing
 
@@ -131,7 +132,7 @@
 
 ### Step 11: Airflow DAGs
 
-- [ ] Monthly companies and market status DAG
+- [x] Monthly companies and market status DAG
   - [x] Daily OHLCV DAG
   - [x] News sentiment DAG
   - [x] Transform and warehouse load DAG
@@ -175,3 +176,4 @@
 - 2026-06-02: Added Airflow Docker service and DAG orchestration for raw sync, Spark bronze, Spark silver, and DuckDB warehouse load.
 - 2026-06-03: Added `refresh-marts` as the v1 gold layer step and appended it to the Airflow DAG.
 - 2026-06-03: Added optional live raw API ingestion at the start of the Airflow DAG, controlled by `.env`.
+- 2026-06-03: Split monthly source ingestion into `stock_source_monthly` and kept daily live ingestion focused on OHLCV/news.

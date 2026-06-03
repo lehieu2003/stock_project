@@ -7,7 +7,10 @@ def test_airflow_dag_orchestrates_minio_spark_and_duckdb_steps():
     dag = Path("dags/stock_elt_dag.py").read_text(encoding="utf-8")
 
     assert 'dag_id="stock_elt_daily"' in dag
+    assert 'dag_id="stock_source_monthly"' in dag
+    assert "AIRFLOW_COMMAND_TIMEOUT_SECONDS" in dag
     assert "AIRFLOW_ENABLE_LIVE_INGESTION" in dag
+    assert "AIRFLOW_ENABLE_MONTHLY_SOURCE_INGESTION" in dag
     assert "ingest-live" not in dag
     assert "ingest-ohlcv" in dag
     assert "ingest-news" in dag
@@ -27,3 +30,4 @@ def test_airflow_dag_orchestrates_minio_spark_and_duckdb_steps():
         "            >> load_duckdb_warehouse()\n"
         "            >> refresh_duckdb_marts()"
     ) in dag
+    assert "ingest_companies_to_source() >> ingest_market_status_to_source()" in dag
