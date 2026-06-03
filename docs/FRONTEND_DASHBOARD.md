@@ -31,10 +31,14 @@ dashboard/
     sector_performance.json
 ```
 
-DuckDB should remain the warehouse. A small export command can later write mart
-views to JSON files under `dashboard/data/`, then the frontend reads those JSON
-files directly. This keeps v1 simple and avoids adding a backend server before
-it is needed.
+DuckDB remains the warehouse. The `export-marts` command writes mart views to
+JSON files under `dashboard/data/`, then the frontend reads those JSON files
+directly. This keeps v1 simple and avoids adding a backend server before it is
+needed.
+
+```powershell
+python -m stock_project.cli export-marts --refresh
+```
 
 ## Dashboard Views
 
@@ -54,7 +58,6 @@ it is needed.
 
 ## Next Implementation Slice
 
-1. Add `export-marts` CLI command that writes JSON files from DuckDB mart views.
-2. Create the static `dashboard/` HTML/CSS/JS shell.
-3. Add a smoke test that verifies the export files contain expected keys.
-4. Document how to open the dashboard locally.
+1. Create the static `dashboard/` HTML/CSS/JS shell.
+2. Add a dashboard smoke test that verifies the UI can load exported JSON.
+3. Document how to open the dashboard locally.

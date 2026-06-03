@@ -68,6 +68,7 @@ python -m stock_project.cli load-warehouse-ohlcv
 python -m stock_project.cli load-warehouse-news
 python -m stock_project.cli refresh-marts
 python -m stock_project.cli validate-warehouse
+python -m stock_project.cli export-marts --refresh
 python -m stock_project.cli ingest-companies --exchange NYSE
 python -m stock_project.cli ingest-market-status --snapshot-month 2024-06
 python -m stock_project.cli ingest-news --time-from 20240101T0000 --time-to 20240102T0000

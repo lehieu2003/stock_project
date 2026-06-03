@@ -24,6 +24,7 @@ python -m stock_project.cli load-warehouse-ohlcv
 python -m stock_project.cli load-warehouse-news
 python -m stock_project.cli refresh-marts
 python -m stock_project.cli validate-warehouse
+python -m stock_project.cli export-marts --refresh
 ```
 
 MinIO endpoints:
@@ -48,6 +49,8 @@ Version 1 treats DuckDB mart views as the gold layer; `refresh-marts` creates
 or replaces those analytical views. Run `validate-warehouse` after refreshing
 marts to verify that the core warehouse tables and daily analytical marts are
 present and non-empty.
+Run `export-marts` to write dashboard-ready JSON files under
+`dashboard/data/`.
 The Airflow container writes its DuckDB runtime file to the mounted project
 folder at `/opt/stock_project/warehouse/stock_airflow.duckdb`, which appears on
 Windows as `warehouse/stock_airflow.duckdb`. Close any VS Code DuckDB connection
@@ -105,6 +108,7 @@ python -m stock_project.cli load-warehouse-ohlcv
 python -m stock_project.cli load-warehouse-news
 python -m stock_project.cli refresh-marts
 python -m stock_project.cli validate-warehouse
+python -m stock_project.cli export-marts --refresh
 ```
 
 For a larger OHLCV backfill, run one ticker/date at a time first, confirm the
@@ -213,6 +217,7 @@ Verify warehouse data:
 
 ```powershell
 python -m stock_project.cli validate-warehouse
+python -m stock_project.cli export-marts --refresh
 ```
 
 If a manual command runs from inside the Airflow container, use project-relative

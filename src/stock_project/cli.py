@@ -11,6 +11,7 @@ from stock_project.storage.lake_paths import LakePathBuilder, S3LakePathBuilder
 from stock_project.storage.object_store import check_object_store, sync_local_raw_to_object_store
 from stock_project.storage.source_db import load_source_companies, load_source_market_status
 from stock_project.warehouse_ops.duckdb import (
+    export_marts,
     init_duckdb,
     load_silver_news,
     load_silver_ohlcv,
@@ -50,6 +51,14 @@ def build_parser() -> argparse.ArgumentParser:
         help="Create or replace DuckDB analytical mart views",
     )
     refresh_marts_parser.add_argument("--marts-sql", default="sql/marts.sql")
+
+    export_marts_parser = subcommands.add_parser(
+        "export-marts",
+        help="Export DuckDB mart views to JSON files for the static dashboard",
+    )
+    export_marts_parser.add_argument("--output-dir", default="dashboard/data")
+    export_marts_parser.add_argument("--refresh", action="store_true", help="Refresh mart views before exporting")
+    export_marts_parser.add_argument("--marts-sql", default="sql/marts.sql")
 
     validate_warehouse_parser = subcommands.add_parser(
         "validate-warehouse",
@@ -131,6 +140,15 @@ def main(argv: list[str] | None = None) -> int:
             result = refresh_marts(config.duckdb_path, Path(args.marts_sql))
             counts = ", ".join(f"{name}={rows}" for name, rows in result.marts.items())
             print(f"Refreshed marts: {counts}")
+            return 0
+
+        if args.command == "export-marts":
+            config = AppConfig.from_env(require_secrets=False)
+            if args.refresh:
+                refresh_marts(config.duckdb_path, Path(args.marts_sql))
+            result = export_marts(config.duckdb_path, Path(args.output_dir))
+            counts = ", ".join(f"{name}={rows}" for name, rows in result.rows.items())
+            print(f"Exported marts to {Path(args.output_dir)}: {counts}")
             return 0
 
         if args.command == "validate-warehouse":

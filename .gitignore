@@ -14,6 +14,7 @@ logs/
 *.log
 *.duckdb
 *.duckdb.wal
+dashboard/data/*.json
 
 # Local/editor files
 .idea/

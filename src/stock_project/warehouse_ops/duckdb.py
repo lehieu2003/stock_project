@@ -1,11 +1,20 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
+import json
 from pathlib import Path
 import tempfile
 
 from stock_project.config import AppConfig
 from stock_project.storage.object_store import _s3_client
+
+MART_NAMES = [
+    "mart_price_trends",
+    "mart_ticker_sentiment",
+    "mart_topic_sentiment",
+    "mart_abnormal_volume",
+    "mart_sector_performance",
+]
 
 
 def init_duckdb(duckdb_path: Path, schema_sql_path: Path) -> None:
@@ -29,6 +38,12 @@ class WarehouseLoadResult:
 @dataclass(frozen=True)
 class MartRefreshResult:
     marts: dict[str, int]
+
+
+@dataclass(frozen=True)
+class MartExportResult:
+    files: dict[str, Path]
+    rows: dict[str, int]
 
 
 @dataclass(frozen=True)
@@ -258,20 +273,41 @@ def refresh_marts(duckdb_path: Path, marts_sql_path: Path) -> MartRefreshResult:
         raise RuntimeError(f"DuckDB warehouse does not exist: {duckdb_path}")
 
     sql = marts_sql_path.read_text(encoding="utf-8")
-    mart_names = [
-        "mart_price_trends",
-        "mart_ticker_sentiment",
-        "mart_topic_sentiment",
-        "mart_abnormal_volume",
-        "mart_sector_performance",
-    ]
     with duckdb.connect(str(duckdb_path)) as conn:
         conn.execute(sql)
         counts = {
             mart_name: int(conn.execute(f"SELECT count(*) FROM {mart_name}").fetchone()[0])
-            for mart_name in mart_names
+            for mart_name in MART_NAMES
         }
     return MartRefreshResult(marts=counts)
+
+
+def export_marts(duckdb_path: Path, output_dir: Path) -> MartExportResult:
+    try:
+        import duckdb
+    except ImportError as exc:
+        raise RuntimeError("duckdb package is required to export marts") from exc
+
+    if not duckdb_path.exists():
+        raise RuntimeError(f"DuckDB warehouse does not exist: {duckdb_path}")
+
+    output_dir.mkdir(parents=True, exist_ok=True)
+    files: dict[str, Path] = {}
+    rows: dict[str, int] = {}
+    with duckdb.connect(str(duckdb_path), read_only=True) as conn:
+        for mart_name in MART_NAMES:
+            try:
+                frame = conn.execute(f"SELECT * FROM {mart_name}").fetchdf()
+            except duckdb.CatalogException as exc:
+                raise RuntimeError(f"DuckDB mart does not exist: {mart_name}") from exc
+
+            records = json.loads(frame.to_json(orient="records", date_format="iso"))
+            output_path = output_dir / f"{mart_name.removeprefix('mart_')}.json"
+            output_path.write_text(json.dumps(records, indent=2), encoding="utf-8")
+            files[mart_name] = output_path
+            rows[mart_name] = len(records)
+
+    return MartExportResult(files=files, rows=rows)
 
 
 def validate_warehouse(duckdb_path: Path, minimum_counts: dict[str, int]) -> WarehouseValidationResult:

@@ -5,9 +5,16 @@ from types import SimpleNamespace
 
 import duckdb
 import pandas as pd
+import json
 
 from stock_project.warehouse_ops import duckdb as duckdb_ops
-from stock_project.warehouse_ops.duckdb import load_silver_news, load_silver_ohlcv, refresh_marts, validate_warehouse
+from stock_project.warehouse_ops.duckdb import (
+    export_marts,
+    load_silver_news,
+    load_silver_ohlcv,
+    refresh_marts,
+    validate_warehouse,
+)
 
 
 class FakeS3Client:
@@ -92,6 +99,40 @@ def test_refresh_marts_creates_gold_views_from_warehouse(tmp_path, monkeypatch):
 
     assert result.marts["mart_price_trends"] == 1
     assert result.marts["mart_sector_performance"] == 1
+
+
+def test_export_marts_writes_dashboard_json_files(tmp_path, monkeypatch):
+    source_parquet = tmp_path / "silver.parquet"
+    pd.DataFrame(
+        [
+            {
+                "ticker": "AAPL",
+                "open": 201.35,
+                "high": 203.77,
+                "low": 200.955,
+                "close": 203.27,
+                "volume": 46381567,
+                "silver_loaded_at": pd.Timestamp("2026-06-02T00:00:00"),
+            }
+        ]
+    ).to_parquet(source_parquet, index=False)
+    config = SimpleNamespace(
+        duckdb_path=tmp_path / "warehouse.duckdb",
+        minio_bucket="stock-lake",
+    )
+
+    monkeypatch.setattr(duckdb_ops, "_s3_client", lambda _: FakeS3Client(source_parquet))
+    load_silver_ohlcv(config, schema_sql_path=Path("sql/warehouse_schema.sql"))  # type: ignore[arg-type]
+    refresh_marts(config.duckdb_path, Path("sql/marts.sql"))
+
+    result = export_marts(config.duckdb_path, tmp_path / "dashboard" / "data")
+    price_trends = json.loads((tmp_path / "dashboard" / "data" / "price_trends.json").read_text())
+
+    assert result.rows["mart_price_trends"] == 1
+    assert result.files["mart_topic_sentiment"].name == "topic_sentiment.json"
+    assert (tmp_path / "dashboard" / "data" / "ticker_sentiment.json").exists()
+    assert price_trends[0]["ticker"] == "AAPL"
+    assert price_trends[0]["daily_direction"] == "up"
 
 
 def test_load_silver_news_populates_news_dimensions_facts_and_marts(tmp_path, monkeypatch):
