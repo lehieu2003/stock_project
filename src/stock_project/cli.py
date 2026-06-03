@@ -10,7 +10,7 @@ from stock_project.pipelines.raw_ingestion import ingest_companies, ingest_marke
 from stock_project.storage.lake_paths import LakePathBuilder, S3LakePathBuilder
 from stock_project.storage.object_store import check_object_store, sync_local_raw_to_object_store
 from stock_project.storage.source_db import load_source_companies, load_source_market_status
-from stock_project.warehouse_ops.duckdb import init_duckdb, load_silver_ohlcv
+from stock_project.warehouse_ops.duckdb import init_duckdb, load_silver_ohlcv, refresh_marts
 
 
 def build_parser() -> argparse.ArgumentParser:
@@ -32,6 +32,12 @@ def build_parser() -> argparse.ArgumentParser:
         help="Load Silver OHLCV parquet from MinIO into DuckDB fact_candles",
     )
     load_warehouse_ohlcv.add_argument("--schema", default="sql/warehouse_schema.sql")
+
+    refresh_marts_parser = subcommands.add_parser(
+        "refresh-marts",
+        help="Create or replace DuckDB analytical mart views",
+    )
+    refresh_marts_parser.add_argument("--marts-sql", default="sql/marts.sql")
 
     show_path = subcommands.add_parser("show-lake-path", help="Print a deterministic data lake path")
     show_path.add_argument("--layer", required=True)
@@ -88,6 +94,13 @@ def main(argv: list[str] | None = None) -> int:
             config = AppConfig.from_env(require_secrets=True)
             result = load_silver_ohlcv(config, Path(args.schema))
             print(f"Loaded {result.rows} rows into {result.table}")
+            return 0
+
+        if args.command == "refresh-marts":
+            config = AppConfig.from_env(require_secrets=False)
+            result = refresh_marts(config.duckdb_path, Path(args.marts_sql))
+            counts = ", ".join(f"{name}={rows}" for name, rows in result.marts.items())
+            print(f"Refreshed marts: {counts}")
             return 0
 
         if args.command == "show-lake-path":

@@ -19,6 +19,7 @@ docker compose run --rm spark /opt/spark/bin/spark-submit --master local[*] --pa
 docker compose run --rm spark /opt/spark/bin/spark-submit --master local[*] --packages org.apache.hadoop:hadoop-aws:3.3.4 scripts/spark_bronze_ohlcv.py
 docker compose run --rm spark /opt/spark/bin/spark-submit --master local[*] --packages org.apache.hadoop:hadoop-aws:3.3.4 scripts/spark_silver_ohlcv.py
 python -m stock_project.cli load-warehouse-ohlcv
+python -m stock_project.cli refresh-marts
 ```
 
 MinIO endpoints:
@@ -35,9 +36,11 @@ The first silver job validates OHLCV price ranges, removes duplicate
 `ticker`/`trading_date` rows, and writes `silver/polygon/ohlcv`.
 The warehouse loader reads Silver OHLCV parquet from MinIO and loads DuckDB
 `dim_companies`, `dim_times`, and `fact_candles`.
+Version 1 treats DuckDB mart views as the gold layer; `refresh-marts` creates
+or replaces those analytical views.
 The Airflow container writes its DuckDB runtime file to
-`warehouse/stock_airflow.duckdb` so it does not collide with a local
-`warehouse/stock.duckdb` file opened in VS Code.
+`/opt/airflow/stock_airflow.duckdb` inside the Airflow volume so it does not
+collide with a local `warehouse/stock.duckdb` file opened in VS Code.
 
 Airflow UI:
 

@@ -22,7 +22,7 @@
 | 7. Real API ingestion | Blocked |  |  | CLI commands scaffolded; config check missing API keys | Requires `SEC_API_KEY`, `ALPHA_VANTAGE_API_KEY`, and `POLYGON_API_KEY`. |
 | 8. Spark Bronze/Silver processing | In Progress | 2026-06-02 |  | Spark smoke wrote/read Parquet through `s3a://stock-lake/logs/spark_smoke/...`; first OHLCV bronze and silver jobs added | Spark Docker runtime and S3A access are verified. Polygon OHLCV bronze/silver is the first vertical slice. |
 | 9. DuckDB Data Warehouse | In Progress | 2026-06-02 |  | `init-duckdb` -> `DuckDB initialized at warehouse\stock.duckdb`; Silver OHLCV loader added | Galaxy Schema SQL is executable; first fact load path is implemented. |
-| 10. Analytical marts | Done | 2026-06-02 | 2026-06-02 | DuckDB executed `sql/marts.sql` -> `marts ok` | Mart views compile; result validation waits for real loaded data. |
+| 10. Analytical marts | Done | 2026-06-02 | 2026-06-03 | `refresh-marts` -> `mart_price_trends=1` after Silver OHLCV warehouse load | v1 gold layer is DuckDB mart views. |
 | 11. Airflow DAGs | In Progress | 2026-06-02 |  | Docker Airflow service and `stock_elt_daily` DAG added | DAG orchestrates raw sync, Spark bronze, Spark silver, and DuckDB load. Runtime UI verification remains. |
 | 12. Observability and failure handling | Done | 2026-06-02 | 2026-06-02 | `metadata.py`, `logging_utils.py`, ingestion failure metadata path | Structured metadata and JSON logging scaffold implemented. |
 | 13. Test suite and validation | Done | 2026-06-02 | 2026-06-02 | `.venv\Scripts\python.exe -m pytest` -> 20 passed | Unit tests cover config, Docker Compose, lake paths, API clients, parsers, quality, raw store, source loaders. |
@@ -125,6 +125,8 @@
   - [x] Market/topic sentiment mart
   - [x] Abnormal volume mart
   - [x] Sector/industry performance mart
+  - [x] Add mart refresh CLI command
+  - [x] Add mart refresh to Airflow DAG
 
 ### Step 11: Airflow DAGs
 
@@ -170,3 +172,4 @@
 - 2026-06-02: Added the first Spark silver job for validated, deduplicated Polygon daily OHLCV Parquet.
 - 2026-06-02: Added DuckDB warehouse loader for Silver OHLCV into `dim_companies`, `dim_times`, and `fact_candles`.
 - 2026-06-02: Added Airflow Docker service and DAG orchestration for raw sync, Spark bronze, Spark silver, and DuckDB warehouse load.
+- 2026-06-03: Added `refresh-marts` as the v1 gold layer step and appended it to the Airflow DAG.

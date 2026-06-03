@@ -7,7 +7,7 @@ import duckdb
 import pandas as pd
 
 from stock_project.warehouse_ops import duckdb as duckdb_ops
-from stock_project.warehouse_ops.duckdb import load_silver_ohlcv
+from stock_project.warehouse_ops.duckdb import load_silver_ohlcv, refresh_marts
 
 
 class FakeS3Client:
@@ -62,3 +62,32 @@ def test_load_silver_ohlcv_populates_duckdb_dimensions_and_fact(tmp_path, monkey
     assert candles == 1
     assert ticker == "AAPL"
     assert str(date_value) == "2025-06-03"
+
+
+def test_refresh_marts_creates_gold_views_from_warehouse(tmp_path, monkeypatch):
+    source_parquet = tmp_path / "silver.parquet"
+    pd.DataFrame(
+        [
+            {
+                "ticker": "AAPL",
+                "open": 201.35,
+                "high": 203.77,
+                "low": 200.955,
+                "close": 203.27,
+                "volume": 46381567,
+                "silver_loaded_at": pd.Timestamp("2026-06-02T00:00:00"),
+            }
+        ]
+    ).to_parquet(source_parquet, index=False)
+    config = SimpleNamespace(
+        duckdb_path=tmp_path / "warehouse.duckdb",
+        minio_bucket="stock-lake",
+    )
+
+    monkeypatch.setattr(duckdb_ops, "_s3_client", lambda _: FakeS3Client(source_parquet))
+    load_silver_ohlcv(config, schema_sql_path=Path("sql/warehouse_schema.sql"))  # type: ignore[arg-type]
+
+    result = refresh_marts(config.duckdb_path, Path("sql/marts.sql"))
+
+    assert result.marts["mart_price_trends"] == 1
+    assert result.marts["mart_sector_performance"] == 1

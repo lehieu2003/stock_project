@@ -98,6 +98,10 @@ if dag is not None:
         def load_duckdb_warehouse() -> str:
             return _run_project_command(["python", "-m", "stock_project.cli", "load-warehouse-ohlcv"])
 
-        sync_raw_to_minio() >> run_bronze_ohlcv() >> run_silver_ohlcv() >> load_duckdb_warehouse()
+        @task
+        def refresh_duckdb_marts() -> str:
+            return _run_project_command(["python", "-m", "stock_project.cli", "refresh-marts"])
+
+        sync_raw_to_minio() >> run_bronze_ohlcv() >> run_silver_ohlcv() >> load_duckdb_warehouse() >> refresh_duckdb_marts()
 
     stock_elt_daily()

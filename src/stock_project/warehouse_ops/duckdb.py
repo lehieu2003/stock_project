@@ -26,6 +26,11 @@ class WarehouseLoadResult:
     rows: int
 
 
+@dataclass(frozen=True)
+class MartRefreshResult:
+    marts: dict[str, int]
+
+
 def load_silver_ohlcv(config: AppConfig, schema_sql_path: Path) -> WarehouseLoadResult:
     try:
         import duckdb
@@ -98,6 +103,32 @@ def load_silver_ohlcv(config: AppConfig, schema_sql_path: Path) -> WarehouseLoad
             )
             rows = conn.execute("SELECT count(*) FROM stage_ohlcv").fetchone()[0]
         return WarehouseLoadResult(table="fact_candles", rows=int(rows))
+
+
+def refresh_marts(duckdb_path: Path, marts_sql_path: Path) -> MartRefreshResult:
+    try:
+        import duckdb
+    except ImportError as exc:
+        raise RuntimeError("duckdb package is required to refresh marts") from exc
+
+    if not duckdb_path.exists():
+        raise RuntimeError(f"DuckDB warehouse does not exist: {duckdb_path}")
+
+    sql = marts_sql_path.read_text(encoding="utf-8")
+    mart_names = [
+        "mart_price_trends",
+        "mart_ticker_sentiment",
+        "mart_topic_sentiment",
+        "mart_abnormal_volume",
+        "mart_sector_performance",
+    ]
+    with duckdb.connect(str(duckdb_path)) as conn:
+        conn.execute(sql)
+        counts = {
+            mart_name: int(conn.execute(f"SELECT count(*) FROM {mart_name}").fetchone()[0])
+            for mart_name in mart_names
+        }
+    return MartRefreshResult(marts=counts)
 
 
 def _download_silver_ohlcv_parquet(config: AppConfig, output_dir: Path) -> list[Path]:

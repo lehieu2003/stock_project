@@ -42,7 +42,7 @@ def test_docker_compose_defines_airflow_service():
     assert "AIRFLOW_ADMIN_USERNAME: ${AIRFLOW_ADMIN_USERNAME:-admin}" in compose
     assert "AIRFLOW_ADMIN_PASSWORD: ${AIRFLOW_ADMIN_PASSWORD:-admin}" in compose
     assert "AIRFLOW__CORE__DAGS_FOLDER: /opt/stock_project/dags" in compose
-    assert "DUCKDB_PATH: /opt/stock_project/warehouse/stock_airflow.duckdb" in compose
+    assert "DUCKDB_PATH: /opt/airflow/stock_airflow.duckdb" in compose
     assert "docker>=7,<8" in compose
     assert "/var/run/docker.sock:/var/run/docker.sock" in compose
     assert "SPARK_CONTAINER_NAME: stock_project_spark" in compose
