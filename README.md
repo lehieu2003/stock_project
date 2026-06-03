@@ -9,6 +9,7 @@ pipeline is working end to end.
 
 Track implementation progress in `docs/IMPLEMENTATION_PLAN.md`.
 Project package layout is described in `docs/PROJECT_STRUCTURE.md`.
+The v1 dashboard direction is documented in `docs/FRONTEND_DASHBOARD.md`.
 
 ## Local Development
 

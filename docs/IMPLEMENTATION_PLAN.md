@@ -26,7 +26,8 @@
 | 11. Airflow DAGs | Done | 2026-06-02 | 2026-06-03 | `airflow dags test stock_elt_daily 2026-06-03` -> DagRun state `success` | Daily DAG handles optional OHLCV/news ingestion through marts; monthly source DAG handles companies and market status. |
 | 12. Observability and failure handling | Done | 2026-06-02 | 2026-06-02 | `metadata.py`, `logging_utils.py`, ingestion failure metadata path | Structured metadata and JSON logging scaffold implemented. |
 | 13. Test suite and validation | Done | 2026-06-02 | 2026-06-03 | `.venv\Scripts\python.exe -m pytest` -> 31 passed; Airflow validation task -> warehouse counts OK | Unit tests cover core modules; DAG validation checks warehouse and mart row counts after pipeline runs. |
-| 14. Final documentation | In Progress | 2026-06-02 |  | `README.md`, `docs/OPERATIONS.md` | Initial docs created; final ops docs need Docker MinIO/Spark/Airflow run evidence. |
+| 14. Final documentation | Done | 2026-06-02 | 2026-06-03 | `docs/OPERATIONS.md` backfill/debug guide; `docs/FRONTEND_DASHBOARD.md` frontend decision | v1 operations docs now cover setup, backfill, debugging, and dashboard direction. |
+| 15. Frontend dashboard | Pending |  |  | `docs/FRONTEND_DASHBOARD.md` | v1 dashboard will be plain HTML/CSS/JS reading exported DuckDB mart JSON, not Power BI. |
 
 ## Implementation Checklist
 
@@ -160,8 +161,15 @@
 
   - [x] Setup guide
   - [x] Operations guide
-- [ ] Backfill guide
-- [ ] Debugging guide
+- [x] Backfill guide
+- [x] Debugging guide
+
+### Step 15: Frontend dashboard
+
+- [ ] Add mart export command for static dashboard JSON
+- [ ] Build plain HTML/CSS/JS dashboard
+- [ ] Add dashboard smoke test
+- [ ] Document dashboard local usage
 
 ## Update Log
 
@@ -185,3 +193,4 @@
 - 2026-06-03: Verified Silver news sentiment warehouse load and sentiment mart counts in DuckDB.
 - 2026-06-03: Verified `stock_elt_daily` Airflow DAG end to end against existing raw files with live ingestion disabled.
 - 2026-06-03: Added `validate-warehouse` and appended it to the daily Airflow DAG to check table and mart row counts after refresh.
+- 2026-06-03: Completed v1 backfill/debugging docs and recorded the decision to build a plain HTML/CSS/JS dashboard instead of Power BI.

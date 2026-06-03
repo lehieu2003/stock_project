@@ -89,10 +89,47 @@ commands launched by Airflow.
 ## Backfill
 
 Use small windows first. Verify raw output and metadata before expanding a run.
+Backfill should move through the same layers as the daily DAG: raw JSON,
+MinIO sync, Spark Bronze, Spark Silver, DuckDB load, mart refresh, and warehouse
+validation.
 
 ```powershell
 python -m stock_project.cli ingest-ohlcv --ticker AAPL --date 2024-01-02
 python -m stock_project.cli ingest-news --time-from 20240101T0000 --time-to 20240102T0000 --tickers AAPL
+python -m stock_project.cli sync-raw-to-object-store
+docker compose exec -T spark /opt/spark/bin/spark-submit --master local[*] --packages org.apache.hadoop:hadoop-aws:3.3.4 scripts/spark_bronze_ohlcv.py
+docker compose exec -T spark /opt/spark/bin/spark-submit --master local[*] --packages org.apache.hadoop:hadoop-aws:3.3.4 scripts/spark_silver_ohlcv.py
+docker compose exec -T spark /opt/spark/bin/spark-submit --master local[*] --packages org.apache.hadoop:hadoop-aws:3.3.4 scripts/spark_bronze_news_sentiment.py
+docker compose exec -T spark /opt/spark/bin/spark-submit --master local[*] --packages org.apache.hadoop:hadoop-aws:3.3.4 scripts/spark_silver_news_sentiment.py
+python -m stock_project.cli load-warehouse-ohlcv
+python -m stock_project.cli load-warehouse-news
+python -m stock_project.cli refresh-marts
+python -m stock_project.cli validate-warehouse
+```
+
+For a larger OHLCV backfill, run one ticker/date at a time first, confirm the
+raw file appears under `data_lake/raw/polygon/ohlcv/date=...`, then expand the
+date list. For a larger news backfill, use narrow Alpha Vantage time windows
+such as one day at a time to reduce API quota and retry impact.
+
+If Airflow should do the backfill orchestration, set the relevant `.env` values
+and trigger `stock_elt_daily` manually from the UI. Use explicit dates/windows
+instead of relying on defaults:
+
+```powershell
+AIRFLOW_ENABLE_LIVE_INGESTION=true
+AIRFLOW_LIVE_INGEST_DATASETS=ohlcv,news
+AIRFLOW_OHLCV_TICKERS=AAPL
+AIRFLOW_OHLCV_DATE=2024-01-02
+AIRFLOW_NEWS_TIME_FROM=20240101T0000
+AIRFLOW_NEWS_TIME_TO=20240102T0000
+AIRFLOW_NEWS_TICKERS=AAPL
+```
+
+After changing `.env` values used by Airflow, recreate the Airflow container:
+
+```powershell
+docker compose up -d --force-recreate airflow
 ```
 
 ## Debug Failed Ingestion
@@ -101,6 +138,100 @@ python -m stock_project.cli ingest-news --time-from 20240101T0000 --time-to 2024
 2. Check `data_lake/logs/ingestion_runs.jsonl`.
 3. Confirm API keys exist in `.env`.
 4. Retry with a smaller date window or a single ticker.
+
+## Debug Pipeline Failures
+
+Start with the failing layer. Do not rerun the whole pipeline until the failed
+layer works directly.
+
+### Airflow
+
+Check task logs in `http://localhost:8080` first. The daily DAG is
+`stock_elt_daily`; the monthly source DAG is `stock_source_monthly`.
+
+Useful commands:
+
+```powershell
+docker compose ps
+docker compose logs --tail=200 airflow
+docker compose exec -T airflow airflow dags list
+docker compose exec -T -e AIRFLOW_ENABLE_LIVE_INGESTION=false airflow airflow dags test stock_elt_daily 2026-06-03
+```
+
+If `.env` changed, recreate Airflow. Existing containers do not always pick up
+changed environment variables:
+
+```powershell
+docker compose up -d --force-recreate airflow
+```
+
+### MinIO
+
+Open `http://localhost:9001` and check bucket `stock-lake`. Expected prefixes
+for the daily path are:
+
+- `raw/polygon/ohlcv/`
+- `raw/alpha_vantage/news_sentiment/`
+- `bronze/polygon/ohlcv/`
+- `bronze/alpha_vantage/news_sentiment/`
+- `silver/polygon/ohlcv/`
+- `silver/alpha_vantage/news_sentiment/`
+
+If raw files exist locally but not in MinIO, rerun:
+
+```powershell
+python -m stock_project.cli sync-raw-to-object-store
+python -m stock_project.cli check-object-store
+```
+
+### Spark
+
+Run the failing Spark script directly in the long-running Spark container:
+
+```powershell
+docker compose exec -T spark /opt/spark/bin/spark-submit --master local[*] --packages org.apache.hadoop:hadoop-aws:3.3.4 scripts/spark_silver_ohlcv.py
+```
+
+Common Spark problems:
+
+- `ClassNotFoundException` for S3A classes: keep `--packages org.apache.hadoop:hadoop-aws:3.3.4`.
+- MinIO connection errors: verify `MINIO_INTERNAL_ENDPOINT=http://minio:9000` inside Docker.
+- No input files: check the matching `raw/` or `bronze/` prefix in MinIO.
+
+### DuckDB
+
+Airflow writes the debug-friendly DuckDB file to:
+
+```text
+warehouse/stock_airflow.duckdb
+```
+
+Close VS Code DuckDB connections before running Airflow or warehouse load
+commands. DuckDB uses file locks, so an open editor connection can block writes.
+
+Verify warehouse data:
+
+```powershell
+python -m stock_project.cli validate-warehouse
+```
+
+If a manual command runs from inside the Airflow container, use project-relative
+or absolute paths from `/opt/stock_project`, for example:
+
+```powershell
+docker compose exec -T airflow bash -lc "cd /opt/stock_project && python -m stock_project.cli refresh-marts"
+```
+
+### API Keys And Quota
+
+Live API calls require `.env` values for the selected dataset:
+
+- `POLYGON_API_KEY` for OHLCV.
+- `ALPHA_VANTAGE_API_KEY` for news and market status.
+- `SEC_API_KEY` for company mapping.
+
+For quota or rate-limit failures, reduce the request window and rerun one
+ticker or one day at a time.
 
 ## Add A New Source
 
