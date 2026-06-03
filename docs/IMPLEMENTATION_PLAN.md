@@ -20,10 +20,10 @@
 | 5. PostgreSQL source database | Done | 2026-06-02 | 2026-06-02 | CLI loaded raw files; row counts: companies 15,521, exchanges 26, industries 1,494, market_statuses 16, regions 15 | `load-source-*` commands upsert raw sec-api and Alpha Vantage data into 5-table 3NF source schema. |
 | 6. Data lake layout | Done | 2026-06-02 | 2026-06-02 | `show-lake-path --backend s3a` -> `s3a://stock-lake/raw/polygon/ohlcv/year=2025/month=06/day=03` | Local/HDFS-like paths and S3A/MinIO URI helpers are implemented. |
 | 7. Real API ingestion | In Progress | 2026-06-03 |  | Airflow live ingestion task added behind env flags; daily `ohlcv,news` run verified with real API keys | Source monthly live calls remain optional because company loads are larger. |
-| 8. Spark Bronze/Silver processing | In Progress | 2026-06-02 |  | Spark smoke wrote/read Parquet through `s3a://stock-lake/logs/spark_smoke/...`; first OHLCV bronze and silver jobs added | Spark Docker runtime and S3A access are verified. Polygon OHLCV bronze/silver is the first vertical slice. |
-| 9. DuckDB Data Warehouse | In Progress | 2026-06-02 |  | `init-duckdb` -> `DuckDB initialized at warehouse\stock.duckdb`; Silver OHLCV loader added | Galaxy Schema SQL is executable; first fact load path is implemented. |
+| 8. Spark Bronze/Silver processing | In Progress | 2026-06-02 |  | Spark smoke wrote/read Parquet through `s3a://stock-lake/logs/spark_smoke/...`; OHLCV and news bronze/silver jobs added | Spark Docker runtime and S3A access are verified for the first two daily datasets. |
+| 9. DuckDB Data Warehouse | Done | 2026-06-02 | 2026-06-03 | `load-warehouse-news` -> `dim_news=50`; DuckDB query counts: `fact_news_topics=147`, `fact_news_companies=165` | Galaxy Schema SQL is executable; price and sentiment facts have verified load paths. |
 | 10. Analytical marts | Done | 2026-06-02 | 2026-06-03 | `refresh-marts` -> `mart_price_trends=1` after Silver OHLCV warehouse load | v1 gold layer is DuckDB mart views. |
-| 11. Airflow DAGs | In Progress | 2026-06-02 |  | Docker Airflow service, `stock_elt_daily`, and `stock_source_monthly` DAGs added | Daily DAG handles optional OHLCV/news ingestion through marts; monthly source DAG handles companies and market status. Runtime UI verification remains. |
+| 11. Airflow DAGs | Done | 2026-06-02 | 2026-06-03 | `airflow dags test stock_elt_daily 2026-06-03` -> DagRun state `success` | Daily DAG handles optional OHLCV/news ingestion through marts; monthly source DAG handles companies and market status. |
 | 12. Observability and failure handling | Done | 2026-06-02 | 2026-06-02 | `metadata.py`, `logging_utils.py`, ingestion failure metadata path | Structured metadata and JSON logging scaffold implemented. |
 | 13. Test suite and validation | Done | 2026-06-02 | 2026-06-02 | `.venv\Scripts\python.exe -m pytest` -> 20 passed | Unit tests cover config, Docker Compose, lake paths, API clients, parsers, quality, raw store, source loaders. |
 | 14. Final documentation | In Progress | 2026-06-02 |  | `README.md`, `docs/OPERATIONS.md` | Initial docs created; final ops docs need Docker MinIO/Spark/Airflow run evidence. |
@@ -112,6 +112,8 @@
 - [x] Configure Spark S3A access to MinIO
 - [x] Parse raw Polygon OHLCV JSON from MinIO to normalized bronze Parquet
 - [x] Clean and deduplicate Polygon OHLCV records into silver Parquet
+- [x] Parse raw Alpha Vantage news sentiment JSON from MinIO to normalized bronze Parquet
+- [x] Clean and deduplicate news sentiment into silver Parquet
 - [x] Add OHLCV data quality checks
 - [x] Verify Spark job with local Docker services
 
@@ -119,7 +121,8 @@
 
   - [x] Create Galaxy Schema
 - [x] Load curated Silver OHLCV data into DuckDB
-- [ ] Verify row counts and query samples
+- [x] Load curated Silver news sentiment data into DuckDB
+- [x] Verify row counts and query samples
 
 ### Step 10: Analytical marts
 
@@ -138,6 +141,7 @@
   - [x] Transform and warehouse load DAG
   - [x] Add Airflow Docker service
   - [x] Orchestrate local v1 OHLCV pipeline end to end
+  - [x] Orchestrate local v1 news sentiment pipeline end to end
 
 ### Step 12: Observability and failure handling
 
@@ -177,3 +181,6 @@
 - 2026-06-03: Added `refresh-marts` as the v1 gold layer step and appended it to the Airflow DAG.
 - 2026-06-03: Added optional live raw API ingestion at the start of the Airflow DAG, controlled by `.env`.
 - 2026-06-03: Split monthly source ingestion into `stock_source_monthly` and kept daily live ingestion focused on OHLCV/news.
+- 2026-06-03: Added Spark bronze/silver processing and DuckDB warehouse loading for Alpha Vantage news sentiment.
+- 2026-06-03: Verified Silver news sentiment warehouse load and sentiment mart counts in DuckDB.
+- 2026-06-03: Verified `stock_elt_daily` Airflow DAG end to end against existing raw files with live ingestion disabled.

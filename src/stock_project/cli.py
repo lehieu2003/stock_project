@@ -10,7 +10,7 @@ from stock_project.pipelines.raw_ingestion import ingest_companies, ingest_marke
 from stock_project.storage.lake_paths import LakePathBuilder, S3LakePathBuilder
 from stock_project.storage.object_store import check_object_store, sync_local_raw_to_object_store
 from stock_project.storage.source_db import load_source_companies, load_source_market_status
-from stock_project.warehouse_ops.duckdb import init_duckdb, load_silver_ohlcv, refresh_marts
+from stock_project.warehouse_ops.duckdb import init_duckdb, load_silver_news, load_silver_ohlcv, refresh_marts
 
 
 def build_parser() -> argparse.ArgumentParser:
@@ -32,6 +32,12 @@ def build_parser() -> argparse.ArgumentParser:
         help="Load Silver OHLCV parquet from MinIO into DuckDB fact_candles",
     )
     load_warehouse_ohlcv.add_argument("--schema", default="sql/warehouse_schema.sql")
+
+    load_warehouse_news = subcommands.add_parser(
+        "load-warehouse-news",
+        help="Load Silver news sentiment parquet from MinIO into DuckDB news tables",
+    )
+    load_warehouse_news.add_argument("--schema", default="sql/warehouse_schema.sql")
 
     refresh_marts_parser = subcommands.add_parser(
         "refresh-marts",
@@ -93,6 +99,12 @@ def main(argv: list[str] | None = None) -> int:
         if args.command == "load-warehouse-ohlcv":
             config = AppConfig.from_env(require_secrets=True)
             result = load_silver_ohlcv(config, Path(args.schema))
+            print(f"Loaded {result.rows} rows into {result.table}")
+            return 0
+
+        if args.command == "load-warehouse-news":
+            config = AppConfig.from_env(require_secrets=True)
+            result = load_silver_news(config, Path(args.schema))
             print(f"Loaded {result.rows} rows into {result.table}")
             return 0
 

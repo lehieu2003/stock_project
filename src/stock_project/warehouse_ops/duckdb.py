@@ -105,6 +105,139 @@ def load_silver_ohlcv(config: AppConfig, schema_sql_path: Path) -> WarehouseLoad
         return WarehouseLoadResult(table="fact_candles", rows=int(rows))
 
 
+def load_silver_news(config: AppConfig, schema_sql_path: Path) -> WarehouseLoadResult:
+    try:
+        import duckdb
+    except ImportError as exc:
+        raise RuntimeError("duckdb package is required to load the warehouse") from exc
+
+    with tempfile.TemporaryDirectory(prefix="stock_project_silver_news_") as tmp_dir:
+        parquet_dir = Path(tmp_dir)
+        files = _download_silver_parquet(config, "silver/alpha_vantage/news_sentiment/", parquet_dir)
+        if not files:
+            raise RuntimeError("No Silver news sentiment parquet files found in MinIO")
+
+        config.duckdb_path.parent.mkdir(parents=True, exist_ok=True)
+        schema_sql = schema_sql_path.read_text(encoding="utf-8")
+        with duckdb.connect(str(config.duckdb_path)) as conn:
+            conn.execute(schema_sql)
+            conn.execute(
+                "CREATE OR REPLACE TEMP TABLE stage_news AS SELECT * FROM read_parquet(?, hive_partitioning = true)",
+                [[str(p) for p in files]],
+            )
+            conn.execute(
+                """
+                INSERT INTO dim_news (
+                    news_hash, title, url, time_published, authors, summary,
+                    source, source_domain, overall_sentiment_score,
+                    overall_sentiment_label
+                )
+                SELECT DISTINCT
+                    news_hash,
+                    title,
+                    url,
+                    time_published,
+                    authors,
+                    summary,
+                    source,
+                    source_domain,
+                    overall_sentiment_score,
+                    overall_sentiment_label
+                FROM stage_news
+                WHERE news_hash IS NOT NULL
+                  AND title IS NOT NULL
+                  AND url IS NOT NULL
+                ON CONFLICT (news_hash) DO UPDATE SET
+                    title = EXCLUDED.title,
+                    url = EXCLUDED.url,
+                    time_published = EXCLUDED.time_published,
+                    authors = EXCLUDED.authors,
+                    summary = EXCLUDED.summary,
+                    source = EXCLUDED.source,
+                    source_domain = EXCLUDED.source_domain,
+                    overall_sentiment_score = EXCLUDED.overall_sentiment_score,
+                    overall_sentiment_label = EXCLUDED.overall_sentiment_label
+                """
+            )
+            conn.execute(
+                """
+                INSERT INTO dim_topics (topic_name)
+                SELECT DISTINCT topic.topic_name
+                FROM stage_news s, unnest(s.topics) AS u(topic)
+                WHERE topic.topic_name IS NOT NULL
+                  AND length(topic.topic_name) > 0
+                ON CONFLICT (topic_name) DO NOTHING
+                """
+            )
+            conn.execute(
+                """
+                INSERT INTO dim_companies (ticker)
+                SELECT DISTINCT sentiment.ticker
+                FROM stage_news s, unnest(s.ticker_sentiment) AS u(sentiment)
+                WHERE sentiment.ticker IS NOT NULL
+                  AND length(sentiment.ticker) > 0
+                ON CONFLICT (ticker) DO NOTHING
+                """
+            )
+            conn.execute(
+                """
+                DELETE FROM fact_news_topics
+                USING dim_news n
+                JOIN stage_news s ON s.news_hash = n.news_hash
+                WHERE fact_news_topics.news_id = n.news_id
+                """
+            )
+            conn.execute(
+                """
+                DELETE FROM fact_news_companies
+                USING dim_news n
+                JOIN stage_news s ON s.news_hash = n.news_hash
+                WHERE fact_news_companies.news_id = n.news_id
+                """
+            )
+            conn.execute(
+                """
+                INSERT INTO fact_news_topics (news_id, topic_id, relevance_score)
+                SELECT
+                    n.news_id,
+                    t.topic_id,
+                    topic.relevance_score
+                FROM stage_news s
+                JOIN dim_news n ON n.news_hash = s.news_hash
+                CROSS JOIN unnest(s.topics) AS u(topic)
+                JOIN dim_topics t ON t.topic_name = topic.topic_name
+                WHERE topic.topic_name IS NOT NULL
+                ON CONFLICT (news_id, topic_id) DO UPDATE SET
+                    relevance_score = EXCLUDED.relevance_score
+                """
+            )
+            conn.execute(
+                """
+                INSERT INTO fact_news_companies (
+                    news_id, company_id, relevance_score,
+                    ticker_sentiment_score, ticker_sentiment_label
+                )
+                SELECT
+                    n.news_id,
+                    c.company_id,
+                    sentiment.relevance_score,
+                    sentiment.ticker_sentiment_score,
+                    sentiment.ticker_sentiment_label
+                FROM stage_news s
+                JOIN dim_news n ON n.news_hash = s.news_hash
+                CROSS JOIN unnest(s.ticker_sentiment) AS u(sentiment)
+                JOIN dim_companies c ON c.ticker = sentiment.ticker
+                WHERE sentiment.ticker IS NOT NULL
+                ON CONFLICT (news_id, company_id) DO UPDATE SET
+                    relevance_score = EXCLUDED.relevance_score,
+                    ticker_sentiment_score = EXCLUDED.ticker_sentiment_score,
+                    ticker_sentiment_label = EXCLUDED.ticker_sentiment_label
+                """
+            )
+            rows = conn.execute("SELECT count(*) FROM stage_news").fetchone()[0]
+        return WarehouseLoadResult(table="dim_news", rows=int(rows))
+
+
 def refresh_marts(duckdb_path: Path, marts_sql_path: Path) -> MartRefreshResult:
     try:
         import duckdb
@@ -132,8 +265,11 @@ def refresh_marts(duckdb_path: Path, marts_sql_path: Path) -> MartRefreshResult:
 
 
 def _download_silver_ohlcv_parquet(config: AppConfig, output_dir: Path) -> list[Path]:
+    return _download_silver_parquet(config, "silver/polygon/ohlcv/", output_dir)
+
+
+def _download_silver_parquet(config: AppConfig, prefix: str, output_dir: Path) -> list[Path]:
     client = _s3_client(config)
-    prefix = "silver/polygon/ohlcv/"
     response = client.list_objects_v2(Bucket=config.minio_bucket, Prefix=prefix)
     files: list[Path] = []
     for item in response.get("Contents", []):

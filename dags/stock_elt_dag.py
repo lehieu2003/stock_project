@@ -173,21 +173,33 @@ if dag is not None:
             return _run_spark_script("scripts/spark_silver_ohlcv.py")
 
         @task
+        def run_bronze_news_sentiment() -> str:
+            return _run_spark_script("scripts/spark_bronze_news_sentiment.py")
+
+        @task
+        def run_silver_news_sentiment() -> str:
+            return _run_spark_script("scripts/spark_silver_news_sentiment.py")
+
+        @task
         def load_duckdb_warehouse() -> str:
             return _run_project_command(["python", "-m", "stock_project.cli", "load-warehouse-ohlcv"])
+
+        @task
+        def load_duckdb_news() -> str:
+            return _run_project_command(["python", "-m", "stock_project.cli", "load-warehouse-news"])
 
         @task
         def refresh_duckdb_marts() -> str:
             return _run_project_command(["python", "-m", "stock_project.cli", "refresh-marts"])
 
-        (
-            ingest_live_raw_data()
-            >> sync_raw_to_minio()
-            >> run_bronze_ohlcv()
-            >> run_silver_ohlcv()
-            >> load_duckdb_warehouse()
-            >> refresh_duckdb_marts()
-        )
+        raw_synced = sync_raw_to_minio()
+        ohlcv_loaded = load_duckdb_warehouse()
+        news_loaded = load_duckdb_news()
+
+        ingest_live_raw_data() >> raw_synced
+        raw_synced >> run_bronze_ohlcv() >> run_silver_ohlcv() >> ohlcv_loaded
+        raw_synced >> run_bronze_news_sentiment() >> run_silver_news_sentiment() >> news_loaded
+        [ohlcv_loaded, news_loaded] >> refresh_duckdb_marts()
 
     stock_elt_daily()
 

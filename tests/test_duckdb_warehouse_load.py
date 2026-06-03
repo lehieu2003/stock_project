@@ -7,18 +7,19 @@ import duckdb
 import pandas as pd
 
 from stock_project.warehouse_ops import duckdb as duckdb_ops
-from stock_project.warehouse_ops.duckdb import load_silver_ohlcv, refresh_marts
+from stock_project.warehouse_ops.duckdb import load_silver_news, load_silver_ohlcv, refresh_marts
 
 
 class FakeS3Client:
-    def __init__(self, source_parquet) -> None:
+    def __init__(self, source_parquet, key_suffix: str = "trading_date=2025-06-03/part-00000.parquet") -> None:
         self.source_parquet = source_parquet
+        self.key_suffix = key_suffix
 
     def list_objects_v2(self, Bucket: str, Prefix: str):
         return {
             "Contents": [
                 {
-                    "Key": f"{Prefix}trading_date=2025-06-03/part-00000.parquet",
+                    "Key": f"{Prefix}{self.key_suffix}",
                 }
             ]
         }
@@ -91,3 +92,58 @@ def test_refresh_marts_creates_gold_views_from_warehouse(tmp_path, monkeypatch):
 
     assert result.marts["mart_price_trends"] == 1
     assert result.marts["mart_sector_performance"] == 1
+
+
+def test_load_silver_news_populates_news_dimensions_facts_and_marts(tmp_path, monkeypatch):
+    source_parquet = tmp_path / "silver_news.parquet"
+    pd.DataFrame(
+        [
+            {
+                "news_hash": "hash-1",
+                "title": "Apple rally",
+                "url": "https://example.com/apple-rally",
+                "time_published": pd.Timestamp("2026-06-02T21:28:00"),
+                "authors": "MarketBeat",
+                "summary": "Apple shares moved higher.",
+                "source": "MarketBeat",
+                "source_domain": "marketbeat.com",
+                "overall_sentiment_score": 0.2,
+                "overall_sentiment_label": "Somewhat-Bullish",
+                "topics": [{"topic_name": "technology", "relevance_score": 0.9}],
+                "ticker_sentiment": [
+                    {
+                        "ticker": "AAPL",
+                        "relevance_score": 1.0,
+                        "ticker_sentiment_score": 0.5,
+                        "ticker_sentiment_label": "Bullish",
+                    }
+                ],
+                "silver_loaded_at": pd.Timestamp("2026-06-03T00:00:00"),
+            }
+        ]
+    ).to_parquet(source_parquet, index=False)
+    config = SimpleNamespace(
+        duckdb_path=tmp_path / "warehouse.duckdb",
+        minio_bucket="stock-lake",
+    )
+
+    monkeypatch.setattr(
+        duckdb_ops,
+        "_s3_client",
+        lambda _: FakeS3Client(source_parquet, key_suffix="published_date=2026-06-02/part-00000.parquet"),
+    )
+
+    result = load_silver_news(config, schema_sql_path=Path("sql/warehouse_schema.sql"))  # type: ignore[arg-type]
+    marts = refresh_marts(config.duckdb_path, Path("sql/marts.sql"))
+
+    with duckdb.connect(str(config.duckdb_path)) as conn:
+        news = conn.execute("SELECT count(*) FROM dim_news").fetchone()[0]
+        topics = conn.execute("SELECT count(*) FROM fact_news_topics").fetchone()[0]
+        companies = conn.execute("SELECT count(*) FROM fact_news_companies").fetchone()[0]
+
+    assert result.rows == 1
+    assert news == 1
+    assert topics == 1
+    assert companies == 1
+    assert marts.marts["mart_ticker_sentiment"] == 1
+    assert marts.marts["mart_topic_sentiment"] == 1

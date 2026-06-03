@@ -142,7 +142,7 @@ services:
       AWS_ACCESS_KEY_ID: ${AWS_ACCESS_KEY_ID:-stock_minio}
       AWS_SECRET_ACCESS_KEY: ${AWS_SECRET_ACCESS_KEY:-stock_minio_password}
       AWS_REGION: ${AWS_REGION:-us-east-1}
-      DUCKDB_PATH: /opt/airflow/stock_airflow.duckdb
+      DUCKDB_PATH: /opt/stock_project/warehouse/stock_airflow.duckdb
       LOCAL_DATA_LAKE_PATH: /opt/stock_project/data_lake
       SPARK_CONTAINER_NAME: stock_project_spark
     ports:
