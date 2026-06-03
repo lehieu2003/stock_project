@@ -98,6 +98,8 @@ services:
         airflow scheduler &
         exec airflow webserver
     depends_on:
+      postgres:
+        condition: service_healthy
       minio:
         condition: service_healthy
       spark:
@@ -113,6 +115,15 @@ services:
       AIRFLOW_ADMIN_FIRSTNAME: ${AIRFLOW_ADMIN_FIRSTNAME:-Stock}
       AIRFLOW_ADMIN_LASTNAME: ${AIRFLOW_ADMIN_LASTNAME:-Admin}
       AIRFLOW_ADMIN_EMAIL: ${AIRFLOW_ADMIN_EMAIL:-admin@example.com}
+      AIRFLOW_ENABLE_LIVE_INGESTION: ${AIRFLOW_ENABLE_LIVE_INGESTION:-false}
+      AIRFLOW_LIVE_INGEST_DATASETS: ${AIRFLOW_LIVE_INGEST_DATASETS:-ohlcv}
+      AIRFLOW_OHLCV_TICKERS: ${AIRFLOW_OHLCV_TICKERS:-AAPL}
+      AIRFLOW_OHLCV_DATE: ${AIRFLOW_OHLCV_DATE:-}
+      AIRFLOW_NEWS_TIME_FROM: ${AIRFLOW_NEWS_TIME_FROM:-20240101T0000}
+      AIRFLOW_NEWS_TIME_TO: ${AIRFLOW_NEWS_TIME_TO:-}
+      AIRFLOW_NEWS_TICKERS: ${AIRFLOW_NEWS_TICKERS:-AAPL}
+      AIRFLOW_MARKET_STATUS_SNAPSHOT_MONTH: ${AIRFLOW_MARKET_STATUS_SNAPSHOT_MONTH:-}
+      AIRFLOW_COMPANY_EXCHANGES: ${AIRFLOW_COMPANY_EXCHANGES:-NASDAQ}
       _PIP_ADDITIONAL_REQUIREMENTS: "-r /opt/stock_project/requirements.txt docker>=7,<8"
       PYTHONPATH: /opt/stock_project/src
       POSTGRES_HOST: postgres
@@ -120,6 +131,9 @@ services:
       POSTGRES_DB: ${POSTGRES_DB:-stock_source}
       POSTGRES_USER: ${POSTGRES_USER:-stock_user}
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-stock_password}
+      SEC_API_KEY: ${SEC_API_KEY:-}
+      ALPHA_VANTAGE_API_KEY: ${ALPHA_VANTAGE_API_KEY:-}
+      POLYGON_API_KEY: ${POLYGON_API_KEY:-}
       MINIO_ENDPOINT: ${MINIO_INTERNAL_ENDPOINT:-http://minio:9000}
       MINIO_INTERNAL_ENDPOINT: ${MINIO_INTERNAL_ENDPOINT:-http://minio:9000}
       MINIO_BUCKET: ${MINIO_BUCKET:-stock-lake}

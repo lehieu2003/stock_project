@@ -41,6 +41,9 @@ def test_docker_compose_defines_airflow_service():
     assert "airflow users create" in compose
     assert "AIRFLOW_ADMIN_USERNAME: ${AIRFLOW_ADMIN_USERNAME:-admin}" in compose
     assert "AIRFLOW_ADMIN_PASSWORD: ${AIRFLOW_ADMIN_PASSWORD:-admin}" in compose
+    assert "AIRFLOW_ENABLE_LIVE_INGESTION: ${AIRFLOW_ENABLE_LIVE_INGESTION:-false}" in compose
+    assert "AIRFLOW_LIVE_INGEST_DATASETS: ${AIRFLOW_LIVE_INGEST_DATASETS:-ohlcv}" in compose
+    assert "POLYGON_API_KEY: ${POLYGON_API_KEY:-}" in compose
     assert "AIRFLOW__CORE__DAGS_FOLDER: /opt/stock_project/dags" in compose
     assert "DUCKDB_PATH: /opt/airflow/stock_airflow.duckdb" in compose
     assert "docker>=7,<8" in compose

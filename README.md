@@ -69,6 +69,11 @@ python -m stock_project.cli ingest-news --time-from 20240101T0000 --time-to 2024
 python -m stock_project.cli ingest-ohlcv --ticker AAPL --date 2024-01-02
 ```
 
+Airflow runs `stock_elt_daily` end to end. By default it skips live API calls
+and uses existing local raw files. Set `AIRFLOW_ENABLE_LIVE_INGESTION=true`
+and choose `AIRFLOW_LIVE_INGEST_DATASETS` in `.env` when you want the DAG to
+pull fresh raw data before syncing to MinIO.
+
 ## Architecture
 
 - `sec-api.io` company data and Alpha Vantage market status/regions are queried

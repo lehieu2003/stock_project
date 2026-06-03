@@ -1,6 +1,6 @@
 from __future__ import annotations
 
-from datetime import datetime
+from datetime import datetime, timedelta, timezone
 import os
 import subprocess
 
@@ -13,6 +13,25 @@ except ImportError:
 
 PROJECT_DIR = "/opt/stock_project"
 HADOOP_AWS_PACKAGE = "org.apache.hadoop:hadoop-aws:3.3.4"
+
+
+def _env_bool(name: str, default: bool = False) -> bool:
+    value = os.environ.get(name)
+    if value is None:
+        return default
+    return value.strip().lower() in {"1", "true", "yes", "y", "on"}
+
+
+def _env_csv(name: str, default: str = "") -> list[str]:
+    value = os.environ.get(name, default)
+    return [item.strip() for item in value.split(",") if item.strip()]
+
+
+def _env_or_default(name: str, default: str) -> str:
+    value = os.environ.get(name)
+    if value is None or not value.strip():
+        return default
+    return value.strip()
 
 
 def _run_project_command(command: list[str]) -> str:
@@ -83,6 +102,80 @@ if dag is not None:
     )
     def stock_elt_daily():
         @task
+        def ingest_live_raw_data() -> str:
+            if not _env_bool("AIRFLOW_ENABLE_LIVE_INGESTION", default=False):
+                return "Live raw ingestion skipped; using existing local raw files"
+
+            datasets = {item.lower() for item in _env_csv("AIRFLOW_LIVE_INGEST_DATASETS", "ohlcv")}
+            outputs: list[str] = []
+
+            if "companies" in datasets:
+                for exchange in _env_csv("AIRFLOW_COMPANY_EXCHANGES", "NASDAQ"):
+                    outputs.append(
+                        _run_project_command(
+                            ["python", "-m", "stock_project.cli", "ingest-companies", "--exchange", exchange]
+                        )
+                    )
+                outputs.append(_run_project_command(["python", "-m", "stock_project.cli", "load-source-companies"]))
+
+            if "market_status" in datasets:
+                snapshot_month = _env_or_default(
+                    "AIRFLOW_MARKET_STATUS_SNAPSHOT_MONTH",
+                    datetime.now(timezone.utc).strftime("%Y-%m"),
+                )
+                outputs.append(
+                    _run_project_command(
+                        [
+                            "python",
+                            "-m",
+                            "stock_project.cli",
+                            "ingest-market-status",
+                            "--snapshot-month",
+                            snapshot_month,
+                        ]
+                    )
+                )
+                outputs.append(_run_project_command(["python", "-m", "stock_project.cli", "load-source-market-status"]))
+
+            if "news" in datasets:
+                command = [
+                    "python",
+                    "-m",
+                    "stock_project.cli",
+                    "ingest-news",
+                    "--time-from",
+                    _env_or_default("AIRFLOW_NEWS_TIME_FROM", "20240101T0000"),
+                ]
+                news_time_to = _env_or_default("AIRFLOW_NEWS_TIME_TO", "")
+                news_tickers = _env_or_default("AIRFLOW_NEWS_TICKERS", "")
+                if news_time_to:
+                    command.extend(["--time-to", news_time_to])
+                if news_tickers:
+                    command.extend(["--tickers", news_tickers])
+                outputs.append(_run_project_command(command))
+
+            if "ohlcv" in datasets:
+                default_trading_date = (datetime.now(timezone.utc).date() - timedelta(days=1)).isoformat()
+                trading_date = _env_or_default("AIRFLOW_OHLCV_DATE", default_trading_date)
+                for ticker in _env_csv("AIRFLOW_OHLCV_TICKERS", "AAPL"):
+                    outputs.append(
+                        _run_project_command(
+                            [
+                                "python",
+                                "-m",
+                                "stock_project.cli",
+                                "ingest-ohlcv",
+                                "--ticker",
+                                ticker,
+                                "--date",
+                                trading_date,
+                            ]
+                        )
+                    )
+
+            return "\n".join(outputs) if outputs else "No live raw ingestion datasets selected"
+
+        @task
         def sync_raw_to_minio() -> str:
             return _run_project_command(["python", "-m", "stock_project.cli", "sync-raw-to-object-store"])
 
@@ -102,6 +195,13 @@ if dag is not None:
         def refresh_duckdb_marts() -> str:
             return _run_project_command(["python", "-m", "stock_project.cli", "refresh-marts"])
 
-        sync_raw_to_minio() >> run_bronze_ohlcv() >> run_silver_ohlcv() >> load_duckdb_warehouse() >> refresh_duckdb_marts()
+        (
+            ingest_live_raw_data()
+            >> sync_raw_to_minio()
+            >> run_bronze_ohlcv()
+            >> run_silver_ohlcv()
+            >> load_duckdb_warehouse()
+            >> refresh_duckdb_marts()
+        )
 
     stock_elt_daily()

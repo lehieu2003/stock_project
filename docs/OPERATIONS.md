@@ -46,8 +46,22 @@ Airflow UI:
 
 - URL: `http://localhost:8080`
 - DAG: `stock_elt_daily`
-- Password: see `airflow_home/standalone_admin_password.txt` inside the
-  Airflow volume, or the container startup logs.
+- Username/password: `admin` / `admin` by default.
+
+The first Airflow task is live raw ingestion. It is disabled by default so the
+local DAG can run from sample files without API keys. To enable API calls, set
+these values in `.env` and recreate the Airflow container:
+
+```powershell
+AIRFLOW_ENABLE_LIVE_INGESTION=true
+AIRFLOW_LIVE_INGEST_DATASETS=ohlcv
+AIRFLOW_OHLCV_TICKERS=AAPL,MSFT
+AIRFLOW_OHLCV_DATE=2025-06-03
+```
+
+Supported `AIRFLOW_LIVE_INGEST_DATASETS` values are `ohlcv`, `news`,
+`market_status`, and `companies`, comma-separated. `market_status` and
+`companies` also load the raw files into the PostgreSQL source schema.
 
 ## Backfill
 
