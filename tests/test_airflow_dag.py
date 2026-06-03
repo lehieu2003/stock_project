@@ -24,8 +24,9 @@ def test_airflow_dag_orchestrates_minio_spark_and_duckdb_steps():
     assert "load-warehouse-ohlcv" in dag
     assert "load-warehouse-news" in dag
     assert "refresh-marts" in dag
+    assert "validate-warehouse" in dag
     assert "docker.from_env()" in dag
     assert "raw_synced >> run_bronze_ohlcv() >> run_silver_ohlcv() >> ohlcv_loaded" in dag
     assert "raw_synced >> run_bronze_news_sentiment() >> run_silver_news_sentiment() >> news_loaded" in dag
-    assert "[ohlcv_loaded, news_loaded] >> refresh_duckdb_marts()" in dag
+    assert "[ohlcv_loaded, news_loaded] >> marts_refreshed >> validate_duckdb_warehouse()" in dag
     assert "ingest_companies_to_source() >> ingest_market_status_to_source()" in dag

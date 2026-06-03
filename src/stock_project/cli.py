@@ -10,7 +10,13 @@ from stock_project.pipelines.raw_ingestion import ingest_companies, ingest_marke
 from stock_project.storage.lake_paths import LakePathBuilder, S3LakePathBuilder
 from stock_project.storage.object_store import check_object_store, sync_local_raw_to_object_store
 from stock_project.storage.source_db import load_source_companies, load_source_market_status
-from stock_project.warehouse_ops.duckdb import init_duckdb, load_silver_news, load_silver_ohlcv, refresh_marts
+from stock_project.warehouse_ops.duckdb import (
+    init_duckdb,
+    load_silver_news,
+    load_silver_ohlcv,
+    refresh_marts,
+    validate_warehouse,
+)
 
 
 def build_parser() -> argparse.ArgumentParser:
@@ -44,6 +50,18 @@ def build_parser() -> argparse.ArgumentParser:
         help="Create or replace DuckDB analytical mart views",
     )
     refresh_marts_parser.add_argument("--marts-sql", default="sql/marts.sql")
+
+    validate_warehouse_parser = subcommands.add_parser(
+        "validate-warehouse",
+        help="Validate that DuckDB warehouse tables and marts have expected row counts",
+    )
+    validate_warehouse_parser.add_argument("--min-candles", type=int, default=1)
+    validate_warehouse_parser.add_argument("--min-news", type=int, default=1)
+    validate_warehouse_parser.add_argument("--min-news-topics", type=int, default=1)
+    validate_warehouse_parser.add_argument("--min-news-companies", type=int, default=1)
+    validate_warehouse_parser.add_argument("--min-price-trends", type=int, default=1)
+    validate_warehouse_parser.add_argument("--min-topic-sentiment", type=int, default=1)
+    validate_warehouse_parser.add_argument("--min-ticker-sentiment", type=int, default=1)
 
     show_path = subcommands.add_parser("show-lake-path", help="Print a deterministic data lake path")
     show_path.add_argument("--layer", required=True)
@@ -113,6 +131,25 @@ def main(argv: list[str] | None = None) -> int:
             result = refresh_marts(config.duckdb_path, Path(args.marts_sql))
             counts = ", ".join(f"{name}={rows}" for name, rows in result.marts.items())
             print(f"Refreshed marts: {counts}")
+            return 0
+
+        if args.command == "validate-warehouse":
+            config = AppConfig.from_env(require_secrets=False)
+            minimum_counts = {
+                "fact_candles": args.min_candles,
+                "dim_news": args.min_news,
+                "fact_news_topics": args.min_news_topics,
+                "fact_news_companies": args.min_news_companies,
+                "mart_price_trends": args.min_price_trends,
+                "mart_topic_sentiment": args.min_topic_sentiment,
+                "mart_ticker_sentiment": args.min_ticker_sentiment,
+            }
+            result = validate_warehouse(config.duckdb_path, minimum_counts)
+            counts = ", ".join(f"{name}={rows}" for name, rows in result.counts.items())
+            if not result.ok:
+                failures = "; ".join(result.failures)
+                raise RuntimeError(f"Warehouse validation failed: {failures}; counts: {counts}")
+            print(f"Warehouse validation OK: {counts}")
             return 0
 
         if args.command == "show-lake-path":

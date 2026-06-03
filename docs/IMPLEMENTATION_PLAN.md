@@ -25,7 +25,7 @@
 | 10. Analytical marts | Done | 2026-06-02 | 2026-06-03 | `refresh-marts` -> `mart_price_trends=1` after Silver OHLCV warehouse load | v1 gold layer is DuckDB mart views. |
 | 11. Airflow DAGs | Done | 2026-06-02 | 2026-06-03 | `airflow dags test stock_elt_daily 2026-06-03` -> DagRun state `success` | Daily DAG handles optional OHLCV/news ingestion through marts; monthly source DAG handles companies and market status. |
 | 12. Observability and failure handling | Done | 2026-06-02 | 2026-06-02 | `metadata.py`, `logging_utils.py`, ingestion failure metadata path | Structured metadata and JSON logging scaffold implemented. |
-| 13. Test suite and validation | Done | 2026-06-02 | 2026-06-02 | `.venv\Scripts\python.exe -m pytest` -> 20 passed | Unit tests cover config, Docker Compose, lake paths, API clients, parsers, quality, raw store, source loaders. |
+| 13. Test suite and validation | Done | 2026-06-02 | 2026-06-03 | `.venv\Scripts\python.exe -m pytest` -> 31 passed; Airflow validation task -> warehouse counts OK | Unit tests cover core modules; DAG validation checks warehouse and mart row counts after pipeline runs. |
 | 14. Final documentation | In Progress | 2026-06-02 |  | `README.md`, `docs/OPERATIONS.md` | Initial docs created; final ops docs need Docker MinIO/Spark/Airflow run evidence. |
 
 ## Implementation Checklist
@@ -153,8 +153,8 @@
 ### Step 13: Test suite and validation
 
   - [x] Unit tests
-- [ ] Integration smoke tests
-- [ ] Data quality tests
+- [x] Integration smoke tests
+- [x] Data quality tests
 
 ### Step 14: Final documentation
 
@@ -184,3 +184,4 @@
 - 2026-06-03: Added Spark bronze/silver processing and DuckDB warehouse loading for Alpha Vantage news sentiment.
 - 2026-06-03: Verified Silver news sentiment warehouse load and sentiment mart counts in DuckDB.
 - 2026-06-03: Verified `stock_elt_daily` Airflow DAG end to end against existing raw files with live ingestion disabled.
+- 2026-06-03: Added `validate-warehouse` and appended it to the daily Airflow DAG to check table and mart row counts after refresh.

@@ -31,6 +31,16 @@ class MartRefreshResult:
     marts: dict[str, int]
 
 
+@dataclass(frozen=True)
+class WarehouseValidationResult:
+    counts: dict[str, int]
+    failures: list[str]
+
+    @property
+    def ok(self) -> bool:
+        return not self.failures
+
+
 def load_silver_ohlcv(config: AppConfig, schema_sql_path: Path) -> WarehouseLoadResult:
     try:
         import duckdb
@@ -262,6 +272,33 @@ def refresh_marts(duckdb_path: Path, marts_sql_path: Path) -> MartRefreshResult:
             for mart_name in mart_names
         }
     return MartRefreshResult(marts=counts)
+
+
+def validate_warehouse(duckdb_path: Path, minimum_counts: dict[str, int]) -> WarehouseValidationResult:
+    try:
+        import duckdb
+    except ImportError as exc:
+        raise RuntimeError("duckdb package is required to validate the warehouse") from exc
+
+    if not duckdb_path.exists():
+        raise RuntimeError(f"DuckDB warehouse does not exist: {duckdb_path}")
+
+    counts: dict[str, int] = {}
+    failures: list[str] = []
+    with duckdb.connect(str(duckdb_path), read_only=True) as conn:
+        for relation_name, minimum_count in minimum_counts.items():
+            try:
+                count = int(conn.execute(f"SELECT count(*) FROM {relation_name}").fetchone()[0])
+            except duckdb.CatalogException:
+                counts[relation_name] = 0
+                failures.append(f"{relation_name} is missing")
+                continue
+
+            counts[relation_name] = count
+            if count < minimum_count:
+                failures.append(f"{relation_name} has {count} rows, expected at least {minimum_count}")
+
+    return WarehouseValidationResult(counts=counts, failures=failures)
 
 
 def _download_silver_ohlcv_parquet(config: AppConfig, output_dir: Path) -> list[Path]:

@@ -192,14 +192,19 @@ if dag is not None:
         def refresh_duckdb_marts() -> str:
             return _run_project_command(["python", "-m", "stock_project.cli", "refresh-marts"])
 
+        @task
+        def validate_duckdb_warehouse() -> str:
+            return _run_project_command(["python", "-m", "stock_project.cli", "validate-warehouse"])
+
         raw_synced = sync_raw_to_minio()
         ohlcv_loaded = load_duckdb_warehouse()
         news_loaded = load_duckdb_news()
+        marts_refreshed = refresh_duckdb_marts()
 
         ingest_live_raw_data() >> raw_synced
         raw_synced >> run_bronze_ohlcv() >> run_silver_ohlcv() >> ohlcv_loaded
         raw_synced >> run_bronze_news_sentiment() >> run_silver_news_sentiment() >> news_loaded
-        [ohlcv_loaded, news_loaded] >> refresh_duckdb_marts()
+        [ohlcv_loaded, news_loaded] >> marts_refreshed >> validate_duckdb_warehouse()
 
     stock_elt_daily()
 

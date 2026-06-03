@@ -7,7 +7,7 @@ import duckdb
 import pandas as pd
 
 from stock_project.warehouse_ops import duckdb as duckdb_ops
-from stock_project.warehouse_ops.duckdb import load_silver_news, load_silver_ohlcv, refresh_marts
+from stock_project.warehouse_ops.duckdb import load_silver_news, load_silver_ohlcv, refresh_marts, validate_warehouse
 
 
 class FakeS3Client:
@@ -135,6 +135,16 @@ def test_load_silver_news_populates_news_dimensions_facts_and_marts(tmp_path, mo
 
     result = load_silver_news(config, schema_sql_path=Path("sql/warehouse_schema.sql"))  # type: ignore[arg-type]
     marts = refresh_marts(config.duckdb_path, Path("sql/marts.sql"))
+    validation = validate_warehouse(
+        config.duckdb_path,
+        {
+            "dim_news": 1,
+            "fact_news_topics": 1,
+            "fact_news_companies": 1,
+            "mart_ticker_sentiment": 1,
+            "mart_topic_sentiment": 1,
+        },
+    )
 
     with duckdb.connect(str(config.duckdb_path)) as conn:
         news = conn.execute("SELECT count(*) FROM dim_news").fetchone()[0]
@@ -147,3 +157,25 @@ def test_load_silver_news_populates_news_dimensions_facts_and_marts(tmp_path, mo
     assert companies == 1
     assert marts.marts["mart_ticker_sentiment"] == 1
     assert marts.marts["mart_topic_sentiment"] == 1
+    assert validation.ok
+    assert validation.counts["dim_news"] == 1
+
+
+def test_validate_warehouse_reports_missing_or_low_count_relations(tmp_path):
+    warehouse = tmp_path / "warehouse.duckdb"
+    with duckdb.connect(str(warehouse)) as conn:
+        conn.execute("CREATE TABLE fact_candles (id INTEGER)")
+
+    result = validate_warehouse(
+        warehouse,
+        {
+            "fact_candles": 1,
+            "dim_news": 1,
+        },
+    )
+
+    assert not result.ok
+    assert result.counts["fact_candles"] == 0
+    assert result.counts["dim_news"] == 0
+    assert "fact_candles has 0 rows, expected at least 1" in result.failures
+    assert "dim_news is missing" in result.failures

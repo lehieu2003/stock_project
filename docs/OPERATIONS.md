@@ -23,6 +23,7 @@ docker compose run --rm spark /opt/spark/bin/spark-submit --master local[*] --pa
 python -m stock_project.cli load-warehouse-ohlcv
 python -m stock_project.cli load-warehouse-news
 python -m stock_project.cli refresh-marts
+python -m stock_project.cli validate-warehouse
 ```
 
 MinIO endpoints:
@@ -44,7 +45,9 @@ The warehouse loader reads Silver OHLCV parquet from MinIO and loads DuckDB
 `dim_companies`, `dim_times`, and `fact_candles`. The news loader populates
 `dim_news`, `dim_topics`, `fact_news_topics`, and `fact_news_companies`.
 Version 1 treats DuckDB mart views as the gold layer; `refresh-marts` creates
-or replaces those analytical views.
+or replaces those analytical views. Run `validate-warehouse` after refreshing
+marts to verify that the core warehouse tables and daily analytical marts are
+present and non-empty.
 The Airflow container writes its DuckDB runtime file to the mounted project
 folder at `/opt/stock_project/warehouse/stock_airflow.duckdb`, which appears on
 Windows as `warehouse/stock_airflow.duckdb`. Close any VS Code DuckDB connection
