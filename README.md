@@ -85,6 +85,14 @@ MinIO. Company and market-status source loads live in `stock_source_monthly`.
 The static dashboard lives in `dashboard_report/`. After exporting marts, serve
 the repo root and open `http://localhost:8088/dashboard_report/`.
 
+## Project Images
+
+![Project image 1](images/image_1.png)
+
+![Project image 2](images/image_2.png)
+
+![Project image 3](images/image_3.png)
+
 ## Architecture
 
 - `sec-api.io` company data and Alpha Vantage market status/regions are queried
