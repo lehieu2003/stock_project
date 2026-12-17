@@ -26,10 +26,10 @@ stock_project/
     minio.py              Spark S3A configuration and S3A path helpers.
 
   storage/                Storage adapters and path conventions.
-    lake_paths.py         Local and future MinIO/S3 data lake path builders.
+    lake_paths.py         Local and S3 data lake path builders.
     raw_store.py          Local raw JSON writer.
     metadata.py           JSONL run metadata writer.
-    object_store.py       MinIO/S3 smoke checks.
+    object_store.py       S3 object store sync and smoke checks.
     source_db.py          PostgreSQL source-table loaders and upserts.
 
   warehouse_ops/          Analytical warehouse setup/load helpers.

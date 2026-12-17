@@ -61,7 +61,7 @@ def _s3_client(config: AppConfig):
         import boto3
         from botocore.client import Config
     except ImportError as exc:
-        raise RuntimeError("boto3 is required for MinIO/S3 object store checks") from exc
+        raise RuntimeError("boto3 is required for S3 object store access") from exc
 
     return boto3.client(
         "s3",

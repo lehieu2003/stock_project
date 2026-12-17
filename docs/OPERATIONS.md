@@ -2,8 +2,9 @@
 
 ## Version 1 Runtime
 
-Version 1 runs locally with Docker Compose. PostgreSQL, MinIO, and Spark are
-available. MinIO replaces HDFS for the v1 data lake, and Spark reads/writes
+Version 1 runs locally with Docker Compose. PostgreSQL, an S3-compatible object
+store, and Spark are available. The object store replaces HDFS for the v1 data
+lake, and Spark reads/writes
 Parquet through S3A paths such as `s3a://stock-lake/bronze/...`.
 
 GCP Compute Engine and HDFS are deferred until after the Docker pipeline works
@@ -12,7 +13,7 @@ end to end.
 Start the local platform pieces that exist today:
 
 ```powershell
-docker compose up -d postgres minio minio-init spark airflow
+docker compose up -d postgres object-store object-store-init spark airflow
 python -m stock_project.cli check-object-store
 python -m stock_project.cli sync-raw-to-object-store
 docker compose run --rm spark /opt/spark/bin/spark-submit --master local[*] --packages org.apache.hadoop:hadoop-aws:3.3.4 scripts/spark_minio_smoke.py
@@ -29,11 +30,20 @@ python -m stock_project.cli export-marts --refresh
 python -m http.server 8088
 ```
 
-MinIO endpoints:
+Object store (SeaweedFS, service `object-store`):
 
-- S3 API: `http://localhost:9000`
-- Console: `http://localhost:9001`
-- Bucket: `stock-lake`
+- S3 API: `http://localhost:9000` from the host, `http://object-store:9000`
+  inside Docker
+- File browser: `http://localhost:8888/buckets/stock-lake/`
+- Bucket: `stock-lake`, created by `object-store-init`
+- Credentials: `MINIO_ROOT_USER` / `MINIO_ROOT_PASSWORD`, which must match
+  `AWS_ACCESS_KEY_ID` / `AWS_SECRET_ACCESS_KEY`
+
+SeaweedFS replaced MinIO because the `minio/minio` and `minio/mc` images are no
+longer published on Docker Hub. The `MINIO_*` setting names and the
+`spark_ops/minio.py` module keep their names for compatibility; they refer to
+whichever S3 endpoint is configured. Data from an old MinIO volume is not
+migrated: re-run `sync-raw-to-object-store` and a full rebuild.
 
 Spark runs as a Docker Compose service for v1 smoke tests. Use `local[*]`
 until the bronze/silver jobs need a standalone Spark master/worker topology.
@@ -44,7 +54,7 @@ The first silver job validates OHLCV price ranges, removes duplicate
 The news bronze/silver jobs normalize Alpha Vantage `feed` articles, preserve
 topic and ticker sentiment arrays, deduplicate by stable article hash, and
 write `silver/alpha_vantage/news_sentiment`.
-The warehouse loader reads Silver OHLCV parquet from MinIO and loads DuckDB
+The warehouse loader reads Silver OHLCV parquet from the object store and loads DuckDB
 `dim_companies`, `dim_times`, and `fact_candles`. The news loader populates
 `dim_news`, `dim_topics`, `fact_news_topics`, and `fact_news_companies`.
 The gold layer is the dbt project in `dbt/` (see "dbt Transformations").
@@ -216,7 +226,7 @@ Reliability settings (in `DEFAULT_ARGS`):
 - `retries` (default 2, `AIRFLOW_TASK_RETRIES`) with exponential backoff
   from 2 to 20 minutes; `execution_timeout` 30 minutes per task;
   `dagrun_timeout` 3 hours.
-- `max_active_runs=1`, because DuckDB allows one writer and runs share MinIO
+- `max_active_runs=1`, because DuckDB allows one writer and runs share object-store
   prefixes.
 - `on_failure_callback` appends one JSON line per failed attempt to
   `data_lake/logs/pipeline_failures.jsonl` and logs it.
@@ -260,7 +270,7 @@ commands launched by Airflow.
 
 Use small windows first. Verify raw output and metadata before expanding a run.
 Backfill should move through the same layers as the daily DAG: raw JSON,
-MinIO sync, Spark Bronze, Spark Silver, DuckDB load, mart refresh, and warehouse
+object-store sync, Spark Bronze, Spark Silver, DuckDB load, mart refresh, and warehouse
 validation.
 
 Preferred: let Airflow backfill, one run per trading day. `-s` is the first
@@ -340,9 +350,9 @@ changed environment variables:
 docker compose up -d --force-recreate airflow
 ```
 
-### MinIO
+### Object Store
 
-Open `http://localhost:9001` and check bucket `stock-lake`. Expected prefixes
+Open `http://localhost:8888/buckets/stock-lake/` and check the bucket. Expected prefixes
 for the daily path are:
 
 - `raw/polygon/ohlcv/`
@@ -352,7 +362,7 @@ for the daily path are:
 - `silver/polygon/ohlcv/`
 - `silver/alpha_vantage/news_sentiment/`
 
-If raw files exist locally but not in MinIO, rerun:
+If raw files exist locally but not in the object store, rerun:
 
 ```powershell
 python -m stock_project.cli sync-raw-to-object-store
@@ -370,8 +380,8 @@ docker compose exec -T spark /opt/spark/bin/spark-submit --master local[*] --pac
 Common Spark problems:
 
 - `ClassNotFoundException` for S3A classes: keep `--packages org.apache.hadoop:hadoop-aws:3.3.4`.
-- MinIO connection errors: verify `MINIO_INTERNAL_ENDPOINT=http://minio:9000` inside Docker.
-- No input files: check the matching `raw/` or `bronze/` prefix in MinIO.
+- Object store connection errors: verify `MINIO_INTERNAL_ENDPOINT=http://object-store:9000` inside Docker.
+- No input files: check the matching `raw/` or `bronze/` prefix in the object store.
 
 ### DuckDB
 

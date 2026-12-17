@@ -126,7 +126,7 @@ def _run_spark_script(script_path: str, script_args: list[str] | None = None) ->
             "AWS_ACCESS_KEY_ID": os.environ.get("AWS_ACCESS_KEY_ID", "stock_minio"),
             "AWS_SECRET_ACCESS_KEY": os.environ.get("AWS_SECRET_ACCESS_KEY", "stock_minio_password"),
             "AWS_REGION": os.environ.get("AWS_REGION", "us-east-1"),
-            "MINIO_INTERNAL_ENDPOINT": os.environ.get("MINIO_INTERNAL_ENDPOINT", "http://minio:9000"),
+            "MINIO_INTERNAL_ENDPOINT": os.environ.get("MINIO_INTERNAL_ENDPOINT", "http://object-store:9000"),
             "MINIO_BUCKET": os.environ.get("MINIO_BUCKET", "stock-lake"),
         },
     )
@@ -198,7 +198,7 @@ if dag is not None:
         start_date=datetime(2024, 1, 1, tzinfo=timezone.utc),
         schedule=DAILY_SCHEDULE,
         catchup=False,
-        # One run at a time: DuckDB is a single-writer file and runs share MinIO prefixes.
+        # One run at a time: DuckDB is a single-writer file and runs share object-store prefixes.
         max_active_runs=1,
         dagrun_timeout=timedelta(hours=3),
         default_args=DEFAULT_ARGS,

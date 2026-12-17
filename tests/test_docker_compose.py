@@ -13,14 +13,17 @@ def test_docker_compose_defines_local_postgres_service():
     assert "pg_isready" in compose
 
 
-def test_docker_compose_defines_minio_services():
+def test_docker_compose_defines_s3_object_store_services():
     compose = Path("docker-compose.yml").read_text(encoding="utf-8")
 
-    assert "minio:" in compose
-    assert "image: minio/minio:" in compose
-    assert "minio-init:" in compose
+    assert "object-store:" in compose
+    assert "image: chrislusf/seaweedfs:" in compose
+    assert "minio/minio" not in compose  # no longer published on Docker Hub
+    assert "-s3 -s3.port=9000 -s3.config=/tmp/s3.json" in compose
+    assert '"accessKey": "$${MINIO_ROOT_USER}"' in compose
+    assert "object-store-init:" in compose
     assert "MINIO_BUCKET: ${MINIO_BUCKET:-stock-lake}" in compose
-    assert 'mc mb --ignore-existing "local/$${MINIO_BUCKET}"' in compose
+    assert "s3.bucket.create -name $${MINIO_BUCKET}" in compose
 
 
 def test_docker_compose_defines_spark_service():
@@ -28,7 +31,7 @@ def test_docker_compose_defines_spark_service():
 
     assert "spark:" in compose
     assert "image: apache/spark:" in compose
-    assert "MINIO_INTERNAL_ENDPOINT: ${MINIO_INTERNAL_ENDPOINT:-http://minio:9000}" in compose
+    assert "MINIO_INTERNAL_ENDPOINT: ${MINIO_INTERNAL_ENDPOINT:-http://object-store:9000}" in compose
     assert ".:/opt/stock_project" in compose
     assert "PYTHONPATH: /opt/stock_project/src" in compose
 

@@ -5,7 +5,7 @@ from typing import Any
 
 
 def configure_minio_s3a(builder: Any) -> Any:
-    endpoint = os.environ.get("MINIO_INTERNAL_ENDPOINT", "http://minio:9000")
+    endpoint = os.environ.get("MINIO_INTERNAL_ENDPOINT", "http://object-store:9000")
     access_key = os.environ.get("AWS_ACCESS_KEY_ID", "stock_minio")
     secret_key = os.environ.get("AWS_SECRET_ACCESS_KEY", "stock_minio_password")
     region = os.environ.get("AWS_REGION", "us-east-1")
