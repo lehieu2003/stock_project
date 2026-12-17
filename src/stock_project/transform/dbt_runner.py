@@ -7,13 +7,13 @@ the same command and emits lineage for every model and test.
 
 from __future__ import annotations
 
+from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 import os
 from pathlib import Path
 import shutil
 import subprocess
 import sys
-from typing import Mapping, Sequence
 
 DEFAULT_PROJECT_DIR = Path("dbt")
 

@@ -1,13 +1,13 @@
 from __future__ import annotations
 
 from datetime import date
+import importlib.util
+import json
 from pathlib import Path
 from types import SimpleNamespace
 
 import duckdb
 import pandas as pd
-import importlib.util
-import json
 import pytest
 
 from stock_project.warehouse_ops import duckdb as duckdb_ops
@@ -18,7 +18,6 @@ from stock_project.warehouse_ops.duckdb import (
     refresh_marts,
     validate_warehouse,
 )
-
 
 requires_dbt = pytest.mark.skipif(
     importlib.util.find_spec("dbt") is None,

@@ -4,7 +4,6 @@ from dataclasses import dataclass
 from datetime import date
 from pathlib import Path
 
-
 VALID_LAYERS = {"raw", "bronze", "silver", "gold", "logs"}
 
 

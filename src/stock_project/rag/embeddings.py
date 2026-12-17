@@ -9,10 +9,11 @@
 
 from __future__ import annotations
 
+from collections.abc import Sequence
 import hashlib
 import math
 import re
-from typing import Protocol, Sequence
+from typing import Protocol
 
 
 class Embedder(Protocol):
@@ -59,7 +60,7 @@ class HashingEmbedder:
 
     def _embed(self, text: str) -> list[float]:
         tokens = re.findall(r"[a-z0-9]+", text.lower())
-        features = tokens + [f"{a}_{b}" for a, b in zip(tokens, tokens[1:])]
+        features = tokens + [f"{a}_{b}" for a, b in zip(tokens, tokens[1:], strict=False)]
         vector = [0.0] * self.dimension
         for feature in features:
             digest = hashlib.blake2b(feature.encode(), digest_size=8).digest()

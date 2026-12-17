@@ -5,7 +5,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 from datetime import date
 
-from stock_project.dq.checks import ERROR, WARN, MetricCheck
+from stock_project.dq.checks import WARN, MetricCheck
 
 SENTIMENT_LABELS = ("Bearish", "Somewhat-Bearish", "Neutral", "Somewhat-Bullish", "Bullish")
 

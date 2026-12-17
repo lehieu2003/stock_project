@@ -2,11 +2,12 @@
 
 from __future__ import annotations
 
+from collections.abc import Iterable, Sequence
 from dataclasses import dataclass, field
 import json
 import logging
 from pathlib import Path
-from typing import Any, Iterable, Sequence
+from typing import Any
 
 from stock_project.rag.chunking import ChunkingConfig, chunk_document
 from stock_project.rag.documents import SUPPORTED_SUFFIXES, ParsedDocument, parse_local_file, parse_sec_filing

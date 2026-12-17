@@ -7,10 +7,11 @@ SQL as the relation `batch`) and compares it with a threshold. Failing an
 
 from __future__ import annotations
 
+from collections.abc import Callable
 from dataclasses import asdict, dataclass, field
 from datetime import datetime, timezone
 import operator
-from typing import Any, Callable
+from typing import Any
 
 ERROR = "error"
 WARN = "warn"

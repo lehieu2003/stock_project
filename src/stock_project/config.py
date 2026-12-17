@@ -1,9 +1,9 @@
 from __future__ import annotations
 
+from collections.abc import Iterable
 from dataclasses import dataclass
 import os
 from pathlib import Path
-from typing import Iterable
 
 
 class ConfigError(RuntimeError):
@@ -48,7 +48,7 @@ class AppConfig:
     log_level: str
 
     @classmethod
-    def from_env(cls, require_secrets: bool = True, secrets: Iterable[str] | None = None) -> "AppConfig":
+    def from_env(cls, require_secrets: bool = True, secrets: Iterable[str] | None = None) -> AppConfig:
         """Load config from the environment.
 
         `secrets` names only the secrets a command needs (e.g. AWS_SECRET_ACCESS_KEY to

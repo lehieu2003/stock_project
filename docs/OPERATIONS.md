@@ -294,6 +294,34 @@ Changing `EMBEDDING_MODEL` re-embeds every document on the next
 `rag-index` (vectors are cached per model), and `rag-dq` flags chunks still
 on the old model until then.
 
+## Continuous Integration
+
+`.github/workflows/ci.yml` runs on every pull request and on pushes to `main`.
+None of the jobs need API keys or secrets.
+
+| Job | What it proves |
+|---|---|
+| Lint | `ruff check` (pyflakes, pycodestyle, isort, bugbear, pyupgrade; config in `pyproject.toml`), shell scripts parse, `docker compose config` is valid for every profile |
+| Unit tests, core py3.10 | the pipeline on Airflow's Python with `requirements.txt` only; RAG tests skip, so the core never depends on the RAG stack |
+| Unit tests, full py3.12 | every test, including RAG, API and MCP |
+| Airflow DAG import | Airflow 2.10.5's own `DagBag` parses `dags/` with no import errors, and the expected DAGs and task counts are present (`scripts/ci_check_dags.py`) |
+| Pipeline E2E | `scripts/ci_e2e.sh`: generated sample raw data (`scripts/generate_sample_raw.py`) -> `dq-raw` -> SeaweedFS -> the 4 Spark jobs -> `dq-silver` -> DuckDB -> `dbt build` -> source freshness -> `validate-warehouse` -> export, then an incremental `--date` rerun that must not duplicate rows. The warehouse and exported marts are uploaded as artifacts. |
+| RAG E2E | `scripts/ci_rag_e2e.sh` against pgvector and OpenSearch service containers with the real embedding model: index the fixture filings, rerun (must be `unchanged`, 0 embeddings), `rag-dq`, `rag-eval` with a hit-rate gate (0.85), and a smoke test of the HTTP API |
+| rag-api image | `docker/rag.Dockerfile` builds and imports the API and MCP server as the runtime user |
+
+Run the end-to-end jobs locally. Use a scratch bucket and database so real data is not touched:
+
+```powershell
+MINIO_BUCKET=stock-lake-ci docker compose up -d object-store object-store-init spark
+MINIO_BUCKET=stock-lake-ci LOCAL_DATA_LAKE_PATH=/tmp/ci_lake DUCKDB_PATH=/tmp/ci.duckdb scripts/ci_e2e.sh
+
+docker compose --profile rag up -d postgres opensearch
+docker exec stock_project_postgres psql -U stock_user -d stock_source -c "CREATE DATABASE rag_ci"
+RAG_POSTGRES_DSN=postgresql://stock_user:stock_password@localhost:55432/rag_ci scripts/ci_rag_e2e.sh
+```
+
+Dependabot (`.github/dependabot.yml`) opens monthly update PRs for actions and pip packages; CI decides if they are safe.
+
 ## Airflow Scheduling
 
 `stock_elt_daily` runs on weekdays at 06:00 UTC (`0 6 * * 1-5`). Each run

@@ -1,0 +1,191 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+env:
+  PYTHONPATH: src
+  PIP_DISABLE_PIP_VERSION_CHECK: "1"
+
+jobs:
+  lint:
+    name: Lint
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: pip install -r requirements-dev.txt
+      - run: ruff check --output-format github .
+      - name: Shell scripts parse
+        run: for f in scripts/*.sh; do bash -n "$f"; done
+      - name: Compose file is valid
+        run: docker compose --profile rag --profile lineage config --quiet
+
+  test:
+    name: Unit tests (${{ matrix.name }})
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          # Airflow's Python with the pipeline dependencies only: RAG tests skip,
+          # proving the core never imports the RAG stack.
+          - name: core, py3.10
+            python: "3.10"
+            requirements: requirements.txt
+          - name: full, py3.12
+            python: "3.12"
+            requirements: requirements-rag.txt
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: ${{ matrix.python }}
+          cache: pip
+          cache-dependency-path: requirements*.txt
+      - run: pip install -r ${{ matrix.requirements }} -r requirements-dbt.txt
+      - run: pytest -q -rs --junitxml=pytest-results.xml
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: pytest-results-${{ matrix.python }}
+          path: pytest-results.xml
+
+  dags:
+    name: Airflow DAG import
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    env:
+      AIRFLOW_HOME: /tmp/airflow
+      AIRFLOW__CORE__LOAD_EXAMPLES: "false"
+      AIRFLOW__CORE__UNIT_TEST_MODE: "true"
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.10"
+          cache: pip
+          cache-dependency-path: requirements.txt
+      # Same Airflow version and constraints as the docker-compose image.
+      - run: >
+          pip install "apache-airflow==2.10.5"
+          --constraint https://raw.githubusercontent.com/apache/airflow/constraints-2.10.5/constraints-3.10.txt
+      - run: airflow db migrate > /dev/null
+      - run: python scripts/ci_check_dags.py
+
+  pipeline-e2e:
+    name: Pipeline E2E (object store, Spark, DuckDB, dbt)
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    needs: [lint]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.10"
+          cache: pip
+          cache-dependency-path: requirements*.txt
+      - run: pip install -r requirements.txt -r requirements-dbt.txt
+      - name: Start object store and Spark
+        run: |
+          docker compose run --rm object-store-init
+          docker compose up -d spark
+      - name: Raw -> Spark -> DuckDB -> dbt on sample data
+        run: scripts/ci_e2e.sh
+        env:
+          LOCAL_DATA_LAKE_PATH: ${{ runner.temp }}/lake
+          DUCKDB_PATH: ${{ runner.temp }}/ci.duckdb
+      - name: Service logs
+        if: failure()
+        run: docker compose logs --tail 200 object-store spark
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: pipeline-e2e-warehouse
+          path: |
+            ${{ runner.temp }}/ci.duckdb
+            ${{ runner.temp }}/lake/ci_export/
+          if-no-files-found: ignore
+      - if: always()
+        run: docker compose down -v
+
+  rag-e2e:
+    name: RAG E2E (pgvector, OpenSearch, fastembed, API)
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    needs: [lint]
+    services:
+      postgres:
+        image: pgvector/pgvector:pg16
+        env:
+          POSTGRES_DB: stock_source
+          POSTGRES_USER: stock_user
+          POSTGRES_PASSWORD: stock_password
+        ports: ["55432:5432"]
+        options: >-
+          --health-cmd "pg_isready -U stock_user -d stock_source"
+          --health-interval 5s --health-timeout 5s --health-retries 20
+      opensearch:
+        image: opensearchproject/opensearch:2.19.2
+        env:
+          discovery.type: single-node
+          DISABLE_SECURITY_PLUGIN: "true"
+          DISABLE_INSTALL_DEMO_CONFIG: "true"
+          OPENSEARCH_JAVA_OPTS: -Xms512m -Xmx512m
+        ports: ["9200:9200"]
+        options: >-
+          --health-cmd "curl -fs http://localhost:9200/_cluster/health || exit 1"
+          --health-interval 10s --health-timeout 5s --health-retries 30
+    env:
+      EMBEDDING_CACHE_DIR: ${{ github.workspace }}/.cache/fastembed
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+          cache-dependency-path: requirements*.txt
+      - run: pip install -r requirements-rag.txt
+      - uses: actions/cache@v4
+        with:
+          path: .cache/fastembed
+          key: fastembed-bge-small-en-v1.5
+      - run: scripts/ci_rag_e2e.sh
+        env:
+          LOCAL_DATA_LAKE_PATH: ${{ runner.temp }}/rag_lake
+
+  docker:
+    name: rag-api image build
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    needs: [lint]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: docker/setup-buildx-action@v3
+      - uses: docker/build-push-action@v6
+        with:
+          context: .
+          file: docker/rag.Dockerfile
+          push: false
+          load: true
+          tags: stock_project_rag:ci
+          cache-from: type=gha
+          cache-to: type=gha,mode=max
+      - name: Image imports the app as the runtime user
+        run: >
+          docker run --rm -v "$PWD:/opt/stock_project:ro" stock_project_rag:ci
+          python -c "import stock_project.serving.api, stock_project.serving.mcp_server; print('ok')"
