@@ -7,7 +7,7 @@ def test_docker_compose_defines_local_postgres_service():
     compose = Path("docker-compose.yml").read_text(encoding="utf-8")
 
     assert "postgres:" in compose
-    assert "image: postgres:16" in compose
+    assert "image: pgvector/pgvector:pg16" in compose
     assert "POSTGRES_DB: ${POSTGRES_DB:-stock_source}" in compose
     assert "./sql/postgres_source_schema.sql:/docker-entrypoint-initdb.d/001_source_schema.sql:ro" in compose
     assert "pg_isready" in compose
@@ -54,3 +54,17 @@ def test_docker_compose_defines_airflow_service():
     assert "docker>=7,<8" in compose
     assert "/var/run/docker.sock:/var/run/docker.sock" in compose
     assert "SPARK_CONTAINER_NAME: stock_project_spark" in compose
+
+
+def test_docker_compose_defines_rag_services_behind_a_profile():
+    compose = Path("docker-compose.yml").read_text(encoding="utf-8")
+
+    assert "image: opensearchproject/opensearch:" in compose
+    assert 'DISABLE_SECURITY_PLUGIN: "true"' in compose
+    assert "dockerfile: docker/rag.Dockerfile" in compose
+    assert "container_name: stock_project_rag_api" in compose
+    assert 'profiles: ["rag"]' in compose
+    assert "SEC_EDGAR_USER_AGENT: ${SEC_EDGAR_USER_AGENT:-}" in compose
+    assert "GEMINI_API_KEY: ${GEMINI_API_KEY:-}" in compose
+    assert "RAG_CONTAINER_NAME: stock_project_rag_api" in compose
+    assert "rag_models:/models" in compose

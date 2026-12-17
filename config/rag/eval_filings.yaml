@@ -1,0 +1,47 @@
+# Retrieval eval set for real 10-K filings (rag-eval --eval-set config/rag/eval_filings.yaml).
+# Labels are sections, not chunks: a question is answered if a chunk from the
+# listed section of the right company's 10-K is retrieved. Section ids follow
+# stock_project.rag.documents.split_sec_items (item_1, item_1A, item_7, ...).
+# Only questions about tickers that were ingested are meaningful; ingest them with
+#   stock-project ingest-filings --tickers AAPL,MSFT,NVDA --forms 10-K
+questions:
+  - id: aapl_supply_chain_risk
+    query: risks from dependence on outsourcing partners and single-source component suppliers
+    filters: {ticker: AAPL, form: 10-K}
+    relevant: [{section_id: item_1A}]
+  - id: aapl_net_sales_change
+    query: how did total net sales change compared with the prior year and why
+    filters: {ticker: AAPL, form: 10-K}
+    relevant: [{section_id: item_7}]
+  - id: aapl_products
+    query: what products and services does the company sell
+    filters: {ticker: AAPL, form: 10-K}
+    relevant: [{section_id: item_1}]
+  - id: aapl_legal
+    query: pending legal proceedings and antitrust investigations
+    filters: {ticker: AAPL, form: 10-K}
+    relevant: [{section_id: item_3}, {section_id: item_1A}]
+  - id: msft_segments
+    query: Intelligent Cloud segment revenue growth drivers
+    filters: {ticker: MSFT, form: 10-K}
+    relevant: [{section_id: item_7}]
+  - id: msft_ai_risk
+    query: risks related to artificial intelligence development and regulation
+    filters: {ticker: MSFT, form: 10-K}
+    relevant: [{section_id: item_1A}]
+  - id: msft_cybersecurity
+    query: how is cybersecurity risk managed and overseen by the board
+    filters: {ticker: MSFT, form: 10-K}
+    relevant: [{section_id: item_1C}]
+  - id: nvda_export_controls
+    query: impact of US export controls on sales of data center GPUs to China
+    filters: {ticker: NVDA, form: 10-K}
+    relevant: [{section_id: item_1A}, {section_id: item_7}]
+  - id: nvda_data_center_revenue
+    query: data center revenue growth for the fiscal year
+    filters: {ticker: NVDA, form: 10-K}
+    relevant: [{section_id: item_7}]
+  - id: nvda_market_risk
+    query: exposure to interest rate and foreign exchange market risk
+    filters: {ticker: NVDA, form: 10-K}
+    relevant: [{section_id: item_7A}]

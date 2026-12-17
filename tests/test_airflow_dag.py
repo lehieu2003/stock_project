@@ -113,3 +113,40 @@ def test_lineage_parent_env_is_empty_without_openlineage_or_airflow(monkeypatch)
     assert module.lineage_parent_env() == {}
     monkeypatch.setenv("OPENLINEAGE_URL", "http://marquez:5000")
     assert module.lineage_parent_env() == {}  # no Airflow task context outside a running task
+
+
+def test_documents_rag_dag_runs_rag_commands_in_the_rag_container(monkeypatch):
+    dag = Path("dags/stock_elt_dag.py").read_text(encoding="utf-8")
+    assert 'dag_id="stock_documents_rag"' in dag
+    assert "ingest_filings() >> rag_index() >> rag_dq() >> rag_eval()" in dag
+    assert "RAG_ENABLE_FILING_INGESTION" in dag
+
+    module = _load_dag_module()
+    calls = []
+
+    class Container:
+        def exec_run(self, command, workdir, environment):
+            calls.append((command, workdir, environment))
+            return SimpleNamespace(exit_code=1 if "rag-dq" in command else 0, output=b"ok")
+
+    class Containers:
+        def get(self, name):
+            calls.append(name)
+            return Container()
+
+    docker_module = SimpleNamespace(from_env=lambda: SimpleNamespace(containers=Containers()),
+                                    errors=SimpleNamespace(NotFound=LookupError))
+    monkeypatch.setitem(sys.modules, "docker", docker_module)
+    monkeypatch.setitem(sys.modules, "docker.errors", docker_module.errors)
+    monkeypatch.setenv("RAG_CONTAINER_NAME", "rag_test")
+    monkeypatch.delenv("OPENLINEAGE_URL", raising=False)
+
+    assert module._run_rag_command(module.rag_command("rag-index")) == "ok"
+    assert calls[0] == "rag_test"
+    assert calls[1][0] == ["python", "-m", "stock_project.cli", "rag-index"]
+    try:
+        module._run_rag_command(module.rag_command("rag-dq"))
+    except RuntimeError as exc:
+        assert "rag-dq" in str(exc)
+    else:
+        raise AssertionError("a failing rag command must fail the task")

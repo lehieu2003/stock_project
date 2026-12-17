@@ -49,6 +49,14 @@ images are no longer published on Docker Hub. Settings keep their `MINIO_*`
 names, so existing `.env` files still work; inside Docker the endpoint is now
 `http://object-store:9000`.
 
+Optional profiles: `--profile lineage` (Marquez) and `--profile rag`
+(OpenSearch plus the `rag-api` container serving the HTTP API on
+`http://localhost:8000/docs`):
+
+```powershell
+docker compose --profile rag up -d --build opensearch rag-api
+```
+
 Stop the stack:
 
 ```powershell
@@ -81,6 +89,15 @@ python -m stock_project.cli ingest-companies --exchange NYSE
 python -m stock_project.cli ingest-market-status --snapshot-month 2024-06
 python -m stock_project.cli ingest-news --time-from 20240101T0000 --time-to 20240102T0000
 python -m stock_project.cli ingest-ohlcv --ticker AAPL --date 2024-01-02
+
+# Documents / RAG (pip install -r requirements-rag.txt, or run inside rag-api)
+python -m stock_project.cli ingest-filings --tickers AAPL,MSFT --forms 10-K,10-Q
+python -m stock_project.cli rag-index --retire-missing-local
+python -m stock_project.cli rag-search "supply chain risks" --ticker AAPL
+python -m stock_project.cli rag-ask "How did net sales change last year?" --ticker AAPL
+python -m stock_project.cli rag-dq
+python -m stock_project.cli rag-eval --eval-set config/rag/eval_filings.yaml
+python -m stock_project.serving.mcp_server          # MCP server (stdio)
 ```
 
 Airflow runs `stock_elt_daily` end to end for daily OHLCV/news market data,
@@ -119,11 +136,18 @@ the repo root and open `http://localhost:8088/dashboard_report/`.
   is loaded; results are kept in the `dq_results` table.
 - OpenLineage (optional, Marquez UI) traces every dataset from the source APIs
   through Spark, DuckDB and dbt to the dashboard files.
+- SEC 10-K/10-Q filings (EDGAR) and local PDF/DOCX/Markdown documents are
+  parsed by section, chunked, embedded locally (fastembed, bge-small) and
+  stored with versions in PostgreSQL/pgvector; OpenSearch holds a BM25 index.
+  Hybrid search fuses both with Reciprocal Rank Fusion; `/ask` answers with
+  numbered citations through Gemini. A FastAPI service and an MCP server
+  expose search, answers and the price/sentiment marts to apps and AI agents.
 - Airflow orchestrates ingestion, transformation, quality checks, and warehouse
-  loads.
+  loads; `stock_documents_rag` refreshes the document index weekly.
 
-See `docs/OPERATIONS.md` for dbt, data quality and lineage details.
+See `docs/OPERATIONS.md` for dbt, data quality, lineage and RAG details.
 
 ## Secrets
 
 Do not commit `.env`, API responses, logs, DuckDB files, or generated data.
+`SEC_EDGAR_USER_AGENT` and `GEMINI_API_KEY` belong in `.env` only.

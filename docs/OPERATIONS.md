@@ -207,6 +207,93 @@ partition discovery; they sit beside the main graph and can be ignored.
 Lineage emission never fails a pipeline step: if Marquez is down, the
 event is logged and dropped.
 
+## Documents And RAG
+
+The document pipeline turns SEC filings and internal documents into a
+searchable, versioned index, and serves search and cited answers over HTTP and
+MCP. It runs in the `rag-api` container (`docker/rag.Dockerfile`), so the
+Airflow image never installs the embedding runtime.
+
+```powershell
+# in .env: SEC_EDGAR_USER_AGENT="Your Name you@example.com"  (SEC fair-access rule)
+docker compose --profile rag up -d --build opensearch rag-api
+docker exec stock_project_rag_api python -m stock_project.cli ingest-filings --tickers AAPL --forms 10-K
+docker exec stock_project_rag_api python -m stock_project.cli rag-index
+curl -X POST localhost:8000/search -H "content-type: application/json" -d '{"query": "supply chain risk", "filters": {"ticker": "AAPL"}}'
+```
+
+Flow:
+
+| Step | What happens |
+|---|---|
+| `ingest-filings` | EDGAR submissions API -> `data_lake/raw/sec_edgar/filings/ticker=T/form=F/<accession>.html` + `.json` metadata. Filings are immutable per accession number, so existing ones are skipped. Throttled to 5 req/s with retries. |
+| parse | HTML -> text (hidden inline-XBRL dropped, table rows kept as `a \| b`), split into Items (`item_1A` risk factors, `item_7` MD&A...). The table of contents repeats every heading, so for each Item the longest segment wins. 10-Q items are keyed by part (`partII_item_1A`). PDF, DOCX, Markdown and text files in `RAG_DOCS_DIR` are split on headings. |
+| chunk | Up to 220 words, 40 words of overlap, never across sections, so every citation points at one section. The embedded text carries a header (`AAPL \| 10-K \| 2025-09-27 \| Item 1A. Risk Factors`). |
+| embed + store | `rag.documents` keeps one row per version (version = hash of the extracted text; old versions are kept for audit). `rag.embeddings` caches vectors by hash of model + text, so a re-filed or edited document only embeds the chunks that changed. Unchanged documents cost one query. HNSW cosine index per embedding model. |
+| keyword index | OpenSearch index `filing_chunks` (English stemming), derived from Postgres; rebuild it at any time with `rag-index --reindex-keyword`. |
+| retire | `rag-index --retire-missing-local` retires documents deleted from `RAG_DOCS_DIR` in both stores. |
+
+Search modes: `vector`, `bm25` and `hybrid` (default; Reciprocal Rank
+Fusion, k=60). Filters: `ticker`, `form`, `section_id`, `doc_id`,
+`filed_after`. If OpenSearch is down, hybrid search falls back to vector
+search and reports `"degraded": ["bm25"]`.
+
+Answers: `LLM_PROVIDER=gemini` with `GEMINI_API_KEY` generates answers that
+must cite sources as `[n]`. The response lists which sources were cited, and
+warns when an answer cites nothing or cites a source that does not exist.
+With `LLM_PROVIDER=none`, `/ask` returns the sources only.
+
+Serving (`http://localhost:8000/docs`):
+
+| Endpoint | |
+|---|---|
+| `GET /health` | Postgres, OpenSearch, warehouse and LLM status (`ok`, `degraded`, `down`) |
+| `POST /search` | `{query, top_k, mode, filters}` |
+| `POST /ask` | `{question, top_k, mode, filters}` -> answer, cited source numbers, sources |
+| `GET /companies/{ticker}/prices` | `mart_price_trends` with a period summary |
+| `GET /companies/{ticker}/sentiment` | `mart_ticker_sentiment` summary and recent articles |
+| `GET /companies/{ticker}/abnormal-volume` | `mart_abnormal_volume` |
+
+MCP server (tools `search_filings`, `ask_filings`, `get_price_trend`,
+`get_ticker_sentiment`, `get_abnormal_volume`):
+
+```powershell
+python -m stock_project.serving.mcp_server                                  # stdio, e.g. Claude Desktop
+docker exec -it stock_project_rag_api python -m stock_project.serving.mcp_server --transport streamable-http --host 0.0.0.0 --port 8001
+```
+
+Quality and evaluation:
+
+- `rag-dq` checks the index and writes to `dq_results` (dataset
+  `rag_chunks`). It checks for: empty or short chunks, duplicate chunks in
+  one document, filing chunks missing ticker/form/date/URL, documents without
+  chunks or with a wrong chunk count, current chunks of superseded versions,
+  wrong embedding model or dimension, 10-Ks missing Items 1/1A/7 (parser
+  failure), and the OpenSearch count against the current Postgres chunks.
+- `rag-eval` runs a labelled question set (`config/rag/eval_filings.yaml`)
+  through each mode. It reports hit rate@k, MRR and recall@k at section
+  level, and appends them to `rag_eval_results` in DuckDB. Questions about
+  tickers that are not indexed are skipped. `--min-hit-rate` turns it into a
+  gate.
+
+```sql
+SELECT evaluated_at, mode, k, questions, hit_rate, mrr, recall
+FROM rag_eval_results ORDER BY evaluated_at DESC, mode;
+```
+
+Airflow DAG `stock_documents_rag` (Mondays 07:00 UTC) runs
+`ingest_filings -> rag_index -> rag_dq -> rag_eval` by `docker exec` in
+`stock_project_rag_api`. Filing download is off until
+`RAG_ENABLE_FILING_INGESTION=true`. Before that, it indexes whatever is
+already in raw and in `RAG_DOCS_DIR`. The `rag_dq` task fails while
+the index is empty. Lineage links EDGAR -> raw filings ->
+`postgres://.../rag.chunks` and `opensearch://.../filing_chunks` -> DQ and
+eval results.
+
+Changing `EMBEDDING_MODEL` re-embeds every document on the next
+`rag-index` (vectors are cached per model), and `rag-dq` flags chunks still
+on the old model until then.
+
 ## Airflow Scheduling
 
 `stock_elt_daily` runs on weekdays at 06:00 UTC (`0 6 * * 1-5`). Each run

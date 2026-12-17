@@ -8,7 +8,9 @@ from __future__ import annotations
 
 from argparse import Namespace
 from dataclasses import dataclass
+import os
 from pathlib import Path
+from urllib.parse import urlsplit
 
 from stock_project.config import AppConfig
 from stock_project.observability.lineage import (
@@ -68,6 +70,27 @@ def postgres_table(config: AppConfig, name: str) -> DatasetRef:
     )
 
 
+def rag_table(config: AppConfig, name: str) -> DatasetRef:
+    return DatasetRef(
+        namespace=f"postgres://{config.postgres_host}:{config.postgres_port}",
+        name=f"{config.postgres_db}.rag.{name}",
+    )
+
+
+def opensearch_index() -> DatasetRef:
+    url = urlsplit(os.environ.get("OPENSEARCH_URL") or "http://localhost:9200")
+    return DatasetRef(namespace=f"opensearch://{url.hostname}:{url.port or 9200}",
+                      name=os.environ.get("OPENSEARCH_INDEX") or "filing_chunks")
+
+
+def filings_raw(config: AppConfig) -> DatasetRef:
+    return local_dataset(config.local_data_lake_path / "raw" / "sec_edgar" / "filings")
+
+
+def local_docs(config: AppConfig) -> DatasetRef:
+    return local_dataset(Path(os.environ.get("RAG_DOCS_DIR") or config.local_data_lake_path / "docs"))
+
+
 def command_lineage(args: Namespace, config: AppConfig, synced_roots: tuple[str, ...] = ()) -> CommandLineage | None:
     """Lineage for a parsed CLI command, or None for commands that move no data.
 
@@ -118,6 +141,25 @@ def command_lineage(args: Namespace, config: AppConfig, synced_roots: tuple[str,
     if command == "dq-raw":
         return CommandLineage(
             job, (raw_local(config, "ohlcv"), raw_local(config, "news")), (table(config, "dq_results"),)
+        )
+    if command == "ingest-filings":
+        return CommandLineage(job, (api_dataset("https://www.sec.gov", "/Archives/edgar"),), (filings_raw(config),))
+    if command == "rag-index":
+        inputs = []
+        if not args.skip_filings:
+            inputs.append(filings_raw(config))
+        if not args.skip_local:
+            inputs.append(local_docs(config))
+        outputs = [rag_table(config, "documents"), rag_table(config, "chunks")]
+        if not args.no_keyword:
+            outputs.append(opensearch_index())
+        return CommandLineage(job, tuple(inputs), tuple(outputs))
+    if command == "rag-dq":
+        inputs = (rag_table(config, "chunks"),) + (() if args.no_keyword else (opensearch_index(),))
+        return CommandLineage(job, inputs, (table(config, "dq_results"),))
+    if command == "rag-eval":
+        return CommandLineage(
+            job, (rag_table(config, "chunks"), opensearch_index()), (table(config, "rag_eval_results"),)
         )
     if command == "export-marts":
         output_dir = Path(args.output_dir)

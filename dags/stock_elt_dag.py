@@ -136,6 +136,33 @@ def _run_spark_script(script_path: str, script_args: list[str] | None = None) ->
     return output
 
 
+def rag_command(*args: str) -> list[str]:
+    return ["python", "-m", "stock_project.cli", *args]
+
+
+def _run_rag_command(command: list[str]) -> str:
+    """Run a rag-* CLI command inside the rag-api container, which has the embedding model
+    and RAG dependencies; the Airflow image stays free of onnxruntime/fastembed."""
+    try:
+        import docker
+    except ImportError as exc:
+        raise RuntimeError("docker Python package is required for Airflow RAG orchestration") from exc
+    import docker.errors
+
+    container_name = os.environ.get("RAG_CONTAINER_NAME", "stock_project_rag_api")
+    try:
+        container = docker.from_env().containers.get(container_name)
+    except docker.errors.NotFound as exc:
+        raise RuntimeError(
+            f"Container {container_name} is not running: start it with 'docker compose --profile rag up -d --build'"
+        ) from exc
+    result = container.exec_run(command, workdir=PROJECT_DIR, environment=lineage_parent_env())
+    output = result.output.decode("utf-8", errors="replace").strip()
+    if result.exit_code != 0:
+        raise RuntimeError(f"Command failed: {' '.join(command)}\n{output}")
+    return output
+
+
 def process_date_for_interval(data_interval_start: datetime) -> date:
     """The trading/ingestion date a run owns: the UTC date its data interval starts on."""
     return data_interval_start.astimezone(timezone.utc).date()
@@ -350,3 +377,46 @@ if dag is not None:
         ingest_companies_to_source() >> ingest_market_status_to_source()
 
     stock_source_monthly()
+
+    # Weekly: filings change quarterly, and unchanged documents cost one query each.
+    @dag(
+        dag_id="stock_documents_rag",
+        start_date=datetime(2024, 1, 1, tzinfo=timezone.utc),
+        schedule="0 7 * * 1",
+        catchup=False,
+        max_active_runs=1,
+        default_args={**DEFAULT_ARGS, "execution_timeout": timedelta(hours=2)},
+        tags=["stock", "documents", "rag", "weekly"],
+    )
+    def stock_documents_rag():
+        @task
+        def ingest_filings() -> str:
+            if not _env_bool("RAG_ENABLE_FILING_INGESTION", default=False):
+                return "SEC filing ingestion disabled (RAG_ENABLE_FILING_INGESTION=false); indexing raw files only"
+            return _run_rag_command(
+                rag_command(
+                    "ingest-filings",
+                    "--tickers", ",".join(_env_csv("RAG_FILING_TICKERS", "AAPL")),
+                    "--forms", ",".join(_env_csv("RAG_FILING_FORMS", "10-K,10-Q")),
+                    "--limit", str(_env_int("RAG_FILING_LIMIT", 1)),
+                )
+            )
+
+        @task
+        def rag_index() -> str:
+            return _run_rag_command(rag_command("rag-index", "--retire-missing-local"))
+
+        @task
+        def rag_dq() -> str:
+            return _run_rag_command(rag_command("rag-dq"))
+
+        @task
+        def rag_eval() -> str:
+            min_hit_rate = _env_or_default("RAG_EVAL_MIN_HIT_RATE", "0")
+            return _run_rag_command(
+                rag_command("rag-eval", "--eval-set", "config/rag/eval_filings.yaml", "--min-hit-rate", min_hit_rate)
+            )
+
+        ingest_filings() >> rag_index() >> rag_dq() >> rag_eval()
+
+    stock_documents_rag()

@@ -9,7 +9,13 @@ import sys
 from stock_project.config import AppConfig, ConfigError
 from stock_project.dq.runner import run_raw_contract_dq, run_silver_dq
 from stock_project.observability.lineage import LineageRun, dataset_root, lineage_enabled, lineage_run
-from stock_project.observability.pipeline_lineage import command_lineage, local_dataset, silver_s3, table
+from stock_project.observability.pipeline_lineage import (
+    command_lineage,
+    local_dataset,
+    rag_table,
+    silver_s3,
+    table,
+)
 from stock_project.pipelines.raw_ingestion import ingest_companies, ingest_market_status, ingest_news, ingest_ohlcv
 from stock_project.storage.lake_paths import LakePathBuilder, S3LakePathBuilder
 from stock_project.storage.object_store import check_object_store, select_raw_files, sync_local_raw_to_object_store
@@ -137,7 +143,61 @@ def build_parser() -> argparse.ArgumentParser:
         help="Load raw Alpha Vantage market status files into PostgreSQL source tables",
     )
 
+    _add_rag_commands(subcommands)
     return parser
+
+
+def _add_rag_commands(subcommands) -> None:
+    filings = subcommands.add_parser(
+        "ingest-filings",
+        help="Download recent SEC filings from EDGAR into data_lake/raw/sec_edgar (needs SEC_EDGAR_USER_AGENT)",
+    )
+    filings.add_argument("--tickers", required=True, help="Comma-separated, e.g. AAPL,MSFT")
+    filings.add_argument("--forms", default="10-K", help="Comma-separated forms, e.g. 10-K,10-Q")
+    filings.add_argument("--limit", type=int, default=1, help="Most recent filings per ticker and form")
+
+    index = subcommands.add_parser(
+        "rag-index",
+        help="Parse, chunk and embed filings and local docs into pgvector, and index them in OpenSearch",
+    )
+    index.add_argument("--tickers", help="Only index filings of these tickers")
+    index.add_argument("--skip-filings", action="store_true")
+    index.add_argument("--skip-local", action="store_true", help="Do not index RAG_DOCS_DIR")
+    index.add_argument("--retire-missing-local", action="store_true",
+                       help="Retire local documents that were deleted from RAG_DOCS_DIR")
+    index.add_argument("--no-keyword", action="store_true", help="pgvector only; skip OpenSearch")
+    index.add_argument("--reindex-keyword", action="store_true",
+                       help="Rebuild the OpenSearch index from Postgres after indexing")
+    index.add_argument("--max-words", type=int, default=220)
+    index.add_argument("--overlap-words", type=int, default=40)
+
+    for name, text_arg, help_text in (
+        ("rag-search", "query", "Hybrid search over indexed documents"),
+        ("rag-ask", "question", "Answer a question from indexed documents with citations (LLM_PROVIDER)"),
+    ):
+        command = subcommands.add_parser(name, help=help_text)
+        command.add_argument(text_arg)
+        command.add_argument("--ticker")
+        command.add_argument("--form")
+        command.add_argument("--section", dest="section_id")
+        command.add_argument("--filed-after")
+        command.add_argument("--top-k", type=int, default=5)
+        command.add_argument("--mode", choices=["hybrid", "vector", "bm25"], default="hybrid")
+        command.add_argument("--json", action="store_true", help="Print JSON")
+
+    dq = subcommands.add_parser("rag-dq", help="Data quality checks on the document index; results go to dq_results")
+    dq.add_argument("--no-record", action="store_true")
+    dq.add_argument("--no-keyword", action="store_true", help="Skip the OpenSearch parity check")
+    dq.add_argument("--min-words", type=int, default=12)
+
+    evaluation = subcommands.add_parser("rag-eval", help="Retrieval eval (hit rate, MRR, recall@k) per search mode")
+    evaluation.add_argument("--eval-set", default="config/rag/eval_filings.yaml")
+    evaluation.add_argument("--k", type=int, default=5)
+    evaluation.add_argument("--modes", default="vector,bm25,hybrid")
+    evaluation.add_argument("--min-hit-rate", type=float, default=0.0,
+                            help="Fail when the hybrid hit rate is below this (0 disables the gate)")
+    evaluation.add_argument("--no-record", action="store_true")
+    evaluation.add_argument("--json", action="store_true")
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -265,6 +325,9 @@ def _run_command(args: argparse.Namespace, run: LineageRun | None) -> int | None
             raise RuntimeError(f"Raw contract checks failed for {', '.join(failed)}")
         return 0
 
+    if args.command.startswith("rag-") or args.command == "ingest-filings":
+        return _run_rag_command(args, run)
+
     if args.command == "show-lake-path":
         config = AppConfig.from_env(require_secrets=False)
         partition_date = date.fromisoformat(args.date) if args.date else None
@@ -331,6 +394,179 @@ def _run_command(args: argparse.Namespace, run: LineageRun | None) -> int | None
         print(f"Loaded {result.records} {result.dataset} records from {result.files} files")
         return 0
     return None
+
+
+def _run_rag_command(args: argparse.Namespace, run: LineageRun | None) -> int | None:
+    """Document pipeline commands. Imports are local: the RAG dependencies
+    (requirements-rag.txt) are not installed in the Airflow image."""
+    import json
+
+    from stock_project.rag.config import RagConfig
+
+    rag = RagConfig.from_env()
+    app_config = AppConfig.from_env(require_secrets=False)
+
+    if args.command == "ingest-filings":
+        from stock_project.external.edgar import EdgarClient
+        from stock_project.rag.pipeline import fetch_filings
+
+        if not rag.edgar_user_agent:
+            raise ConfigError(
+                "SEC_EDGAR_USER_AGENT is required by SEC fair-access rules: set it in .env to "
+                "'<your name or company> <your contact email>'"
+            )
+        client = EdgarClient(rag.edgar_user_agent)
+        result = fetch_filings(client, rag.raw_root, _csv(args.tickers), _csv(args.forms), args.limit)
+        print(f"Downloaded {len(result.downloaded)} filings, {len(result.skipped)} already in raw")
+        return 0
+
+    if args.command == "rag-index":
+        from itertools import chain
+
+        from stock_project.rag.chunking import ChunkingConfig
+        from stock_project.rag.pipeline import index_documents, iter_filing_documents, iter_local_documents, reindex_keyword
+
+        store, keyword_index = _rag_stores(rag, keyword=not args.no_keyword)
+        try:
+            sources = []
+            if not args.skip_filings:
+                sources.append(iter_filing_documents(rag.raw_root, _csv(args.tickers) if args.tickers else None))
+            if not args.skip_local:
+                sources.append(iter_local_documents(rag.docs_dir))
+            summary = index_documents(
+                chain(*sources),
+                store,
+                keyword_index,
+                ChunkingConfig(max_words=args.max_words, overlap_words=args.overlap_words),
+                retire_missing_local=args.retire_missing_local and not args.skip_local,
+            )
+            if args.reindex_keyword and keyword_index is not None:
+                summary.keyword_indexed = reindex_keyword(store, keyword_index)
+            current = int(store.scalar("SELECT count(*) FROM rag.chunks WHERE is_current"))
+        finally:
+            store.close()
+        if run:
+            run.output_row_count(rag_table(app_config, "chunks"), current)
+        print(json.dumps({**summary.to_dict(), "current_chunks": current}, indent=2))
+        if summary.errors:
+            raise RuntimeError(f"{len(summary.errors)} documents failed to index")
+        return 0
+
+    if args.command in ("rag-search", "rag-ask"):
+        from stock_project.rag.models import SearchFilters
+        from stock_project.serving.service import RagService
+
+        store, keyword_index = _rag_stores(rag, keyword=args.mode != "vector")
+        service = RagService(rag, store=store, keyword_index=keyword_index)
+        filters = SearchFilters(ticker=args.ticker, form=args.form, section_id=args.section_id,
+                                filed_after=args.filed_after)
+        try:
+            if args.command == "rag-search":
+                result = service.search(args.query, args.top_k, filters, args.mode)
+                payload = {"degraded": result.degraded, "hits": [hit.to_dict() for hit in result.hits]}
+            else:
+                payload = service.ask(args.question, args.top_k, filters, args.mode)
+        finally:
+            service.close()
+        print(json.dumps(payload, indent=2) if args.json else _format_rag(payload))
+        return 0
+
+    if args.command == "rag-dq":
+        from stock_project.dq.runner import record_results
+        from stock_project.rag.quality import run_rag_dq
+
+        store, keyword_index = _rag_stores(rag, keyword=not args.no_keyword)
+        try:
+            report = run_rag_dq(
+                store.scalar,
+                store.embedder.model_name,
+                store.embedder.dimension,
+                args.min_words,
+                keyword_count=keyword_index.count if keyword_index is not None else None,
+            )
+        finally:
+            store.close()
+        if not args.no_record:
+            record_results(app_config.duckdb_path, report)
+        if run:
+            run.input_assertions(
+                rag_table(app_config, "chunks"),
+                [(r.check_name, r.passed or r.severity != "error", None) for r in report.results],
+            )
+        print(report.summary())
+        if not report.ok:
+            raise RuntimeError("Data quality failed for the document index")
+        return 0
+
+    if args.command == "rag-eval":
+        from stock_project.rag.evaluation import (
+            evaluate,
+            format_report,
+            load_eval_set,
+            metrics_dict,
+            record_eval,
+            select_indexed_cases,
+        )
+        from stock_project.rag.search import HybridRetriever
+
+        cases = load_eval_set(Path(args.eval_set))
+        modes = _csv(args.modes, upper=False)
+        store, keyword_index = _rag_stores(rag, keyword=modes != ["vector"])
+        try:
+            indexed = set(store.scalar(
+                "SELECT coalesce(array_agg(DISTINCT metadata->>'ticker'), '{}') FROM rag.chunks WHERE is_current"
+            ) or [])
+            cases, skipped = select_indexed_cases(cases, indexed)
+            if skipped:
+                print(f"Skipping {len(skipped)} questions about tickers that are not indexed: {', '.join(skipped)}")
+            if not cases:
+                print("No eval questions match the indexed documents; nothing to evaluate")
+                return 0
+            report = evaluate(HybridRetriever(store, keyword_index), cases, k=args.k, modes=modes)
+        finally:
+            store.close()
+        if not args.no_record and report["metrics"]:
+            record_eval(app_config.duckdb_path, report, Path(args.eval_set).stem, rag.embedding_model)
+        print(json.dumps(metrics_dict(report), indent=2) if args.json else format_report(report))
+        hybrid = report["metrics"].get("hybrid")
+        if args.min_hit_rate and (hybrid is None or hybrid.hit_rate < args.min_hit_rate):
+            observed = "n/a" if hybrid is None else f"{hybrid.hit_rate:.3f}"
+            raise RuntimeError(f"Hybrid hit rate {observed} is below {args.min_hit_rate}")
+        return 0
+    return None
+
+
+def _rag_stores(rag, keyword: bool = True):
+    from stock_project.rag.embeddings import build_embedder
+    from stock_project.rag.keyword_index import OpenSearchKeywordIndex
+    from stock_project.rag.store import PgVectorStore
+
+    embedder = build_embedder(rag.embedding_provider, rag.embedding_model, rag.embedding_cache_dir)
+    store = PgVectorStore(rag.postgres_dsn, embedder)
+    keyword_index = OpenSearchKeywordIndex(rag.opensearch_url, rag.opensearch_index) if keyword else None
+    return store, keyword_index
+
+
+def _format_rag(payload: dict) -> str:
+    lines = []
+    if payload.get("answer") is not None:
+        lines += [payload["answer"], ""]
+    for warning in payload.get("warnings", []):
+        lines.append(f"! {warning}")
+    if payload.get("degraded"):
+        lines.append(f"! degraded: {', '.join(payload['degraded'])} unavailable")
+    for number, hit in enumerate(payload.get("sources") or payload.get("hits") or [], start=1):
+        label = " | ".join(str(v) for v in (hit.get("ticker"), hit.get("form"), hit.get("filing_date")) if v)
+        lines.append(f"[{number}] {label or hit['doc_id']} | {hit['section']}  score={hit['score']}")
+        lines.append(f"    {hit['text'][:300].replace(chr(10), ' ')}")
+        if hit.get("source_url"):
+            lines.append(f"    {hit['source_url']}")
+    return "\n".join(lines)
+
+
+def _csv(value: str, upper: bool = True) -> list[str]:
+    items = [item.strip() for item in value.split(",") if item.strip()]
+    return [item.upper() for item in items] if upper else items
 
 
 def _optional_date(value: str | None) -> date | None:
