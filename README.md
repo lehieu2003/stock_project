@@ -1,5 +1,7 @@
 # Stock Data Engineering Project
 
+[![CI](https://github.com/lehieu2003/stock_project/actions/workflows/ci.yml/badge.svg)](https://github.com/lehieu2003/stock_project/actions/workflows/ci.yml)
+
 This project implements the stock market ELT design from `Project 1.6.pdf`.
 Version 1 targets local Docker Compose with PostgreSQL, an S3 object store
 (SeaweedFS), Spark, Airflow,
@@ -24,7 +26,15 @@ pip install -e .
 ```
 
 3. Copy `.env.example` to `.env` and fill API/database values.
-4. Validate config:
+4. Lint and test (what CI runs first):
+
+```powershell
+pip install -r requirements-dev.txt
+ruff check .
+pytest
+```
+
+5. Validate config:
 
 ```powershell
 python -m stock_project.cli check-config

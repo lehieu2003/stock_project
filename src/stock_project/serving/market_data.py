@@ -40,7 +40,7 @@ def _query(duckdb_path: Path, sql: str, params: list[Any]) -> list[dict[str, Any
         raise WarehouseUnavailable(str(exc)) from exc
     except duckdb.CatalogException as exc:  # marts not built yet
         raise WarehouseUnavailable(f"marts are not built: {exc}") from exc
-    return [{name: _json_value(value) for name, value in zip(columns, row)} for row in rows]
+    return [{name: _json_value(value) for name, value in zip(columns, row, strict=True)} for row in rows]
 
 
 def _json_value(value: Any) -> Any:

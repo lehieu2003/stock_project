@@ -1,7 +1,6 @@
 from __future__ import annotations
 
-from stock_project.external.api_clients import BaseApiClient
-from stock_project.external.api_clients import SecApiClient
+from stock_project.external.api_clients import BaseApiClient, SecApiClient
 
 
 class FakeResponse:

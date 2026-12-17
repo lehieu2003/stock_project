@@ -1,0 +1,2 @@
+# Lint/CI tooling. Tests themselves only need requirements.txt (pytest is there).
+ruff>=0.8,<1

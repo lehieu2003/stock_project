@@ -1,7 +1,8 @@
 from __future__ import annotations
 
+from collections.abc import Callable
 from datetime import date
-from typing import Any, Callable
+from typing import Any
 
 from stock_project.config import AppConfig
 from stock_project.external.api_clients import AlphaVantageClient, PolygonClient, SecApiClient

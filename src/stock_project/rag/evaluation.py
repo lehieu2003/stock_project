@@ -10,10 +10,11 @@ labelled sections found).
 
 from __future__ import annotations
 
+from collections.abc import Sequence
 from dataclasses import asdict, dataclass, field
 from datetime import datetime, timezone
 from pathlib import Path
-from typing import Any, Sequence
+from typing import Any
 
 from stock_project.rag.models import Hit, SearchFilters
 from stock_project.rag.search import MODES

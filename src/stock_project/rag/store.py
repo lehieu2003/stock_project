@@ -2,12 +2,13 @@
 
 from __future__ import annotations
 
+from collections.abc import Iterable, Sequence
 from dataclasses import dataclass
 import hashlib
 import json
 from pathlib import Path
 import re
-from typing import Any, Iterable, Sequence
+from typing import Any
 
 from stock_project.rag.chunking import Chunk
 from stock_project.rag.documents import ParsedDocument
@@ -115,7 +116,7 @@ class PgVectorStore:
 
             embed_hashes = [_embed_hash(chunk, model) for chunk in chunks]
             vectors, embedded = self._vectors_for(cur, chunks, embed_hashes)
-            for chunk, embed_hash in zip(chunks, embed_hashes):
+            for chunk, embed_hash in zip(chunks, embed_hashes, strict=True):
                 metadata = {**chunk.metadata, "title": document.title}
                 cur.execute(
                     """
@@ -158,9 +159,9 @@ class PgVectorStore:
         vectors = {row[0]: row[1] for row in cur.fetchall()}
         missing = [h for h in unique if h not in vectors]
         if missing:
-            text_by_hash = {h: chunk.embed_text for chunk, h in zip(chunks, embed_hashes)}
+            text_by_hash = {h: chunk.embed_text for chunk, h in zip(chunks, embed_hashes, strict=True)}
             new_vectors = self.embedder.embed_documents([text_by_hash[h] for h in missing])
-            for embed_hash, vector in zip(missing, new_vectors):
+            for embed_hash, vector in zip(missing, new_vectors, strict=True):
                 array = np.asarray(vector, dtype=np.float32)
                 vectors[embed_hash] = array
                 cur.execute(
@@ -230,7 +231,7 @@ class PgVectorStore:
         with self.conn.cursor() as cur:
             cur.execute(sql + " ORDER BY doc_id, chunk_index", params)
             columns = [c.name for c in cur.description]
-            rows = [dict(zip(columns, row)) for row in cur.fetchall()]
+            rows = [dict(zip(columns, row, strict=True)) for row in cur.fetchall()]
         self.conn.rollback()
         return rows
 
@@ -243,7 +244,7 @@ class PgVectorStore:
 
 
 def _embed_hash(chunk: Chunk, model: str) -> str:
-    return hashlib.sha256(f"{model}\n{chunk.embed_text}".encode("utf-8")).hexdigest()
+    return hashlib.sha256(f"{model}\n{chunk.embed_text}".encode()).hexdigest()
 
 
 def _filter_sql(filters: SearchFilters) -> tuple[str, list[Any]]:

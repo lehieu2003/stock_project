@@ -8,11 +8,11 @@ from types import SimpleNamespace
 import duckdb
 import pandas as pd
 import pytest
+from test_duckdb_warehouse_load import PagedFakeS3Client
 
 from stock_project.dq import runner
 from stock_project.dq.runner import record_results, run_raw_contract_dq, run_silver_dq
 from stock_project.warehouse_ops import duckdb as duckdb_ops
-from test_duckdb_warehouse_load import PagedFakeS3Client
 
 DAY = date(2025, 6, 3)
 

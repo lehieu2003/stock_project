@@ -7,9 +7,10 @@ without a Spark runtime.
 from __future__ import annotations
 
 import argparse
+from collections.abc import Mapping, Sequence
 from datetime import date
 import os
-from typing import Any, Mapping, Sequence
+from typing import Any
 
 PROCESS_DATE_ENV = "PROCESS_DATE"
 

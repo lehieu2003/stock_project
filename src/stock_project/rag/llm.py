@@ -6,9 +6,10 @@ GEMINI_API_KEY; `none` disables generation so /ask returns sources only.
 
 from __future__ import annotations
 
+from collections.abc import Sequence
 from dataclasses import dataclass, field
 import re
-from typing import Any, Protocol, Sequence
+from typing import Any, Protocol
 
 from stock_project.rag.models import Hit
 
