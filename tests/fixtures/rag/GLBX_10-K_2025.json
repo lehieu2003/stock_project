@@ -1,0 +1,12 @@
+{
+  "source": "sec_edgar",
+  "ticker": "GLBX",
+  "cik": 9999902,
+  "company_name": "Globex Energy Corporation",
+  "form": "10-K",
+  "accession_number": "0009999902-26-000011",
+  "filing_date": "2026-02-27",
+  "report_date": "2025-12-31",
+  "primary_document": "glbx-20251231.htm",
+  "source_url": "https://example.invalid/glbx-20251231.htm"
+}

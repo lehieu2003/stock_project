@@ -1,0 +1,4 @@
+# Images only need the requirements files; keep the build context small.
+*
+!requirements.txt
+!requirements-rag.txt

@@ -1,0 +1,26 @@
+# Eval set for the synthetic fixture filings (ACME, GLBX) and runbook.
+questions:
+  - id: acme_supplier_risk
+    query: what happens if lidar sensor or battery cell suppliers are disrupted
+    filters: {ticker: ACME}
+    relevant: [{section_id: item_1A}]
+  - id: acme_sales_growth
+    query: how much did net sales grow in fiscal 2025
+    filters: {ticker: ACME}
+    relevant: [{section_id: item_7}]
+  - id: acme_patent_suit
+    query: Nimbus Automation patent lawsuit
+    relevant: [{section_id: item_3, ticker: ACME}]
+  - id: acme_customer_concentration
+    query: share of revenue from the largest customers
+    relevant: [{section_id: item_1A, ticker: ACME}]
+  - id: glbx_interest_rates
+    query: how do rising interest rates affect project financing
+    filters: {ticker: GLBX}
+    relevant: [{section_id: item_1A}]
+  - id: glbx_capacity
+    query: how many gigawatts of solar capacity does Globex operate
+    relevant: [{section_id: item_1, ticker: GLBX}]
+  - id: runbook_restart
+    query: how do I rerun a failed Spark job in the DAG
+    relevant: [{section_id: 01_restarting_a_failed_dag_run}]

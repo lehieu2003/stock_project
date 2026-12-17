@@ -1,0 +1,12 @@
+{
+  "source": "sec_edgar",
+  "ticker": "ACME",
+  "cik": 9999901,
+  "company_name": "Acme Robotics Inc.",
+  "form": "10-K",
+  "accession_number": "0009999901-26-000004",
+  "filing_date": "2026-02-20",
+  "report_date": "2025-12-27",
+  "primary_document": "acme-20251227.htm",
+  "source_url": "https://example.invalid/acme-20251227.htm"
+}
