@@ -48,7 +48,13 @@ class AppConfig:
     log_level: str
 
     @classmethod
-    def from_env(cls, require_secrets: bool = True) -> "AppConfig":
+    def from_env(cls, require_secrets: bool = True, secrets: Iterable[str] | None = None) -> "AppConfig":
+        """Load config from the environment.
+
+        `secrets` names only the secrets a command needs (e.g. AWS_SECRET_ACCESS_KEY to
+        touch the object store); when given it replaces the all-or-nothing
+        `require_secrets` check, so steps that call no API run without API keys.
+        """
         _load_dotenv_if_available()
 
         raw_port = _getenv("POSTGRES_PORT", "55432")
@@ -70,7 +76,7 @@ class AppConfig:
             postgres_user=_getenv("POSTGRES_USER", "stock_user"),
             postgres_password=_getenv("POSTGRES_PASSWORD"),
             minio_endpoint=_getenv("MINIO_ENDPOINT", "http://localhost:9000"),
-            minio_internal_endpoint=_getenv("MINIO_INTERNAL_ENDPOINT", "http://minio:9000"),
+            minio_internal_endpoint=_getenv("MINIO_INTERNAL_ENDPOINT", "http://object-store:9000"),
             minio_bucket=_getenv("MINIO_BUCKET", "stock-lake"),
             aws_access_key_id=_getenv("AWS_ACCESS_KEY_ID", "stock_minio"),
             aws_secret_access_key=_getenv("AWS_SECRET_ACCESS_KEY"),
@@ -80,10 +86,20 @@ class AppConfig:
             local_data_lake_path=Path(_getenv("LOCAL_DATA_LAKE_PATH", "data_lake")),
             log_level=_getenv("LOG_LEVEL", "INFO").upper(),
         )
-        config.validate(require_secrets=require_secrets)
+        config.validate(require_secrets=require_secrets, secrets=secrets)
         return config
 
-    def validate(self, require_secrets: bool = True) -> None:
+    def secret_values(self) -> dict[str, str]:
+        return {
+            "GCP_PROJECT_ID": self.gcp_project_id,
+            "SEC_API_KEY": self.sec_api_key,
+            "ALPHA_VANTAGE_API_KEY": self.alpha_vantage_api_key,
+            "POLYGON_API_KEY": self.polygon_api_key,
+            "POSTGRES_PASSWORD": self.postgres_password,
+            "AWS_SECRET_ACCESS_KEY": self.aws_secret_access_key,
+        }
+
+    def validate(self, require_secrets: bool = True, secrets: Iterable[str] | None = None) -> None:
         required = {
             "POSTGRES_HOST": self.postgres_host,
             "POSTGRES_DB": self.postgres_db,
@@ -97,17 +113,14 @@ class AppConfig:
             "HDFS_BASE_PATH": self.hdfs_base_path,
             "LOCAL_DATA_LAKE_PATH": str(self.local_data_lake_path),
         }
-        if require_secrets:
-            required.update(
-                {
-                    "GCP_PROJECT_ID": self.gcp_project_id,
-                    "SEC_API_KEY": self.sec_api_key,
-                    "ALPHA_VANTAGE_API_KEY": self.alpha_vantage_api_key,
-                    "POLYGON_API_KEY": self.polygon_api_key,
-                    "POSTGRES_PASSWORD": self.postgres_password,
-                    "AWS_SECRET_ACCESS_KEY": self.aws_secret_access_key,
-                }
-            )
+        all_secrets = self.secret_values()
+        if secrets is not None:
+            unknown = sorted(set(secrets) - set(all_secrets))
+            if unknown:
+                raise ConfigError(f"Unknown secret names: {', '.join(unknown)}")
+            required.update({name: all_secrets[name] for name in secrets})
+        elif require_secrets:
+            required.update(all_secrets)
 
         missing = [name for name, value in required.items() if not value]
         if missing:

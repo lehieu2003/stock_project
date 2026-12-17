@@ -77,7 +77,7 @@ def load_silver_ohlcv(
         prefix = silver_partition_prefix(SILVER_OHLCV_PREFIX, "trading_date", process_date)
         files = _download_silver_parquet(config, prefix, parquet_dir)
         if not files:
-            raise RuntimeError(f"No Silver OHLCV parquet files found in MinIO under {prefix}")
+            raise RuntimeError(f"No Silver OHLCV parquet files found in the object store under {prefix}")
 
         config.duckdb_path.parent.mkdir(parents=True, exist_ok=True)
         schema_sql = schema_sql_path.read_text(encoding="utf-8")
@@ -157,7 +157,7 @@ def load_silver_news(
         prefix = silver_partition_prefix(SILVER_NEWS_PREFIX, "ingest_date", process_date)
         files = _download_silver_parquet(config, prefix, parquet_dir)
         if not files:
-            raise RuntimeError(f"No Silver news sentiment parquet files found in MinIO under {prefix}")
+            raise RuntimeError(f"No Silver news sentiment parquet files found in the object store under {prefix}")
 
         config.duckdb_path.parent.mkdir(parents=True, exist_ok=True)
         schema_sql = schema_sql_path.read_text(encoding="utf-8")

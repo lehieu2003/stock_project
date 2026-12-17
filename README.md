@@ -1,7 +1,8 @@
 # Stock Data Engineering Project
 
 This project implements the stock market ELT design from `Project 1.6.pdf`.
-Version 1 targets local Docker Compose with PostgreSQL, MinIO, Spark, Airflow,
+Version 1 targets local Docker Compose with PostgreSQL, an S3 object store
+(SeaweedFS), Spark, Airflow,
 and DuckDB. GCP Compute Engine and HDFS are deferred until after the local
 pipeline is working end to end.
 
@@ -31,21 +32,24 @@ python -m stock_project.cli check-config
 
 ## Local Docker Services
 
-Docker Compose is the v1 runtime. PostgreSQL, MinIO, and Spark are implemented
-first; Airflow is planned next.
+Docker Compose is the v1 runtime: PostgreSQL, an S3-compatible object store,
+Spark and Airflow.
 
-Start PostgreSQL:
+Start the stack:
 
 ```powershell
-docker compose up -d postgres minio minio-init spark airflow
+docker compose up -d postgres object-store object-store-init spark airflow
 ```
 
 The container initializes the 5-table 3NF source schema from
 `sql/postgres_source_schema.sql` on first startup.
-MinIO exposes the S3 API on `http://localhost:9000` and the console on
-`http://localhost:9001`.
+The object store is SeaweedFS (S3 API on `http://localhost:9000`, file browser
+on `http://localhost:8888/buckets/stock-lake/`). It replaced MinIO, whose
+images are no longer published on Docker Hub. Settings keep their `MINIO_*`
+names, so existing `.env` files still work; inside Docker the endpoint is now
+`http://object-store:9000`.
 
-Stop PostgreSQL:
+Stop the stack:
 
 ```powershell
 docker compose down
@@ -87,7 +91,7 @@ See "Incremental Processing" in `docs/OPERATIONS.md`.
 By default it skips live API calls and uses existing local raw files. Set
 `AIRFLOW_ENABLE_LIVE_INGESTION=true` and choose `AIRFLOW_LIVE_INGEST_DATASETS`
 in `.env` when you want the DAG to pull fresh raw data before syncing to
-MinIO. Company and market-status source loads live in `stock_source_monthly`.
+the object store. Company and market-status source loads live in `stock_source_monthly`.
 
 The static dashboard lives in `dashboard_report/`. After exporting marts, serve
 the repo root and open `http://localhost:8088/dashboard_report/`.
@@ -108,7 +112,7 @@ the repo root and open `http://localhost:8088/dashboard_report/`.
   data lake.
 - Alpha Vantage news sentiment and Polygon OHLC data are queried as JSON and
   converted to Parquet for the data lake.
-- Parquet data is stored in MinIO, then transformed with Spark using S3A paths.
+- Parquet data is stored in the S3 object store (SeaweedFS), then transformed with Spark using S3A paths.
 - DuckDB holds the analytical Galaxy Schema; dbt (`dbt/`) builds staging views
   and mart tables on top of it and tests them.
 - Data quality checks run on raw payloads and every Silver partition before it

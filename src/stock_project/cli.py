@@ -41,14 +41,14 @@ def build_parser() -> argparse.ArgumentParser:
 
     load_warehouse_ohlcv = subcommands.add_parser(
         "load-warehouse-ohlcv",
-        help="Load Silver OHLCV parquet from MinIO into DuckDB fact_candles",
+        help="Load Silver OHLCV parquet from the object store into DuckDB fact_candles",
     )
     load_warehouse_ohlcv.add_argument("--schema", default="sql/warehouse_schema.sql")
     load_warehouse_ohlcv.add_argument("--date", help="Load only this trading_date partition (YYYY-MM-DD)")
 
     load_warehouse_news = subcommands.add_parser(
         "load-warehouse-news",
-        help="Load Silver news sentiment parquet from MinIO into DuckDB news tables",
+        help="Load Silver news sentiment parquet from the object store into DuckDB news tables",
     )
     load_warehouse_news.add_argument("--schema", default="sql/warehouse_schema.sql")
     load_warehouse_news.add_argument("--date", help="Load only this ingest_date partition (YYYY-MM-DD)")
@@ -109,10 +109,10 @@ def build_parser() -> argparse.ArgumentParser:
     show_path.add_argument("--snapshot-month")
     show_path.add_argument("--backend", choices=["local", "s3a"], default="local")
 
-    subcommands.add_parser("check-object-store", help="Write/read one object through MinIO/S3")
+    subcommands.add_parser("check-object-store", help="Write/read one object through the S3 object store")
     sync_raw_parser = subcommands.add_parser(
         "sync-raw-to-object-store",
-        help="Upload local data_lake/raw JSON files to MinIO/S3",
+        help="Upload local data_lake/raw JSON files to the S3 object store",
     )
     sync_raw_parser.add_argument("--date", help="Upload only raw partitions for this date (YYYY-MM-DD)")
 
@@ -184,7 +184,7 @@ def _run_command(args: argparse.Namespace, run: LineageRun | None) -> int | None
         return 0
 
     if args.command == "load-warehouse-ohlcv":
-        config = AppConfig.from_env(require_secrets=True)
+        config = AppConfig.from_env(secrets=("AWS_SECRET_ACCESS_KEY",))
         result = load_silver_ohlcv(config, Path(args.schema), process_date=_optional_date(args.date))
         if run:
             run.output_row_count(table(config, result.table), result.rows)
@@ -192,7 +192,7 @@ def _run_command(args: argparse.Namespace, run: LineageRun | None) -> int | None
         return 0
 
     if args.command == "load-warehouse-news":
-        config = AppConfig.from_env(require_secrets=True)
+        config = AppConfig.from_env(secrets=("AWS_SECRET_ACCESS_KEY",))
         result = load_silver_news(config, Path(args.schema), process_date=_optional_date(args.date))
         if run:
             run.output_row_count(table(config, result.table), result.rows)
@@ -243,7 +243,7 @@ def _run_command(args: argparse.Namespace, run: LineageRun | None) -> int | None
         return 0
 
     if args.command == "dq-silver":
-        config = AppConfig.from_env(require_secrets=False)
+        config = AppConfig.from_env(secrets=("AWS_SECRET_ACCESS_KEY",))
         report = run_silver_dq(config, args.dataset, _optional_date(args.date), record=not args.no_record)
         if run:
             run.input_assertions(
@@ -284,49 +284,49 @@ def _run_command(args: argparse.Namespace, run: LineageRun | None) -> int | None
         return 0
 
     if args.command == "check-object-store":
-        config = AppConfig.from_env(require_secrets=True)
+        config = AppConfig.from_env(secrets=("AWS_SECRET_ACCESS_KEY",))
         result = check_object_store(config)
         print(f"Object store OK: s3://{result.bucket}/{result.key}")
         return 0
 
     if args.command == "sync-raw-to-object-store":
-        config = AppConfig.from_env(require_secrets=True)
+        config = AppConfig.from_env(secrets=("AWS_SECRET_ACCESS_KEY",))
         result = sync_local_raw_to_object_store(config, process_date=_optional_date(args.date))
         print(f"Synced {result.files} files to s3://{result.bucket}/{result.prefix}")
         return 0
 
     if args.command == "ingest-companies":
-        config = AppConfig.from_env(require_secrets=True)
+        config = AppConfig.from_env(secrets=("SEC_API_KEY",))
         result = ingest_companies(config, args.exchange)
         print(f"Wrote {result.records} records to {result.path}")
         return 0
 
     if args.command == "ingest-market-status":
-        config = AppConfig.from_env(require_secrets=True)
+        config = AppConfig.from_env(secrets=("ALPHA_VANTAGE_API_KEY",))
         result = ingest_market_status(config, args.snapshot_month)
         print(f"Wrote {result.records} records to {result.path}")
         return 0
 
     if args.command == "ingest-news":
-        config = AppConfig.from_env(require_secrets=True)
+        config = AppConfig.from_env(secrets=("ALPHA_VANTAGE_API_KEY",))
         result = ingest_news(config, time_from=args.time_from, time_to=args.time_to, tickers=args.tickers)
         print(f"Wrote {result.records} records to {result.path}")
         return 0
 
     if args.command == "ingest-ohlcv":
-        config = AppConfig.from_env(require_secrets=True)
+        config = AppConfig.from_env(secrets=("POLYGON_API_KEY",))
         result = ingest_ohlcv(config, ticker=args.ticker, trading_date=date.fromisoformat(args.date))
         print(f"Wrote {result.records} records to {result.path}")
         return 0
 
     if args.command == "load-source-companies":
-        config = AppConfig.from_env(require_secrets=True)
+        config = AppConfig.from_env(secrets=("POSTGRES_PASSWORD",))
         result = load_source_companies(config)
         print(f"Loaded {result.records} {result.dataset} records from {result.files} files")
         return 0
 
     if args.command == "load-source-market-status":
-        config = AppConfig.from_env(require_secrets=True)
+        config = AppConfig.from_env(secrets=("POSTGRES_PASSWORD",))
         result = load_source_market_status(config)
         print(f"Loaded {result.records} {result.dataset} records from {result.files} files")
         return 0
