@@ -33,7 +33,8 @@ CREATE TABLE IF NOT EXISTS dim_news (
     source TEXT,
     source_domain TEXT,
     overall_sentiment_score DOUBLE,
-    overall_sentiment_label TEXT
+    overall_sentiment_label TEXT,
+    loaded_at TIMESTAMP DEFAULT current_timestamp
 );
 
 CREATE TABLE IF NOT EXISTS dim_topics (
@@ -78,5 +79,11 @@ CREATE TABLE IF NOT EXISTS fact_candles (
     low DOUBLE NOT NULL,
     close DOUBLE NOT NULL,
     volume BIGINT NOT NULL,
+    loaded_at TIMESTAMP DEFAULT current_timestamp,
     UNIQUE (company_id, time_id)
 );
+
+-- Warehouses created before loaded_at existed: add it in place. dbt source
+-- freshness reads this column.
+ALTER TABLE dim_news ADD COLUMN IF NOT EXISTS loaded_at TIMESTAMP DEFAULT current_timestamp;
+ALTER TABLE fact_candles ADD COLUMN IF NOT EXISTS loaded_at TIMESTAMP DEFAULT current_timestamp;

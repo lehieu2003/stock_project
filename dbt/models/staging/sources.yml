@@ -1,0 +1,73 @@
+version: 2
+
+sources:
+  - name: warehouse
+    description: Galaxy-schema tables loaded from Silver parquet by `stock_project.cli load-warehouse-*`.
+    schema: main
+    loaded_at_field: loaded_at
+    freshness:
+      # Pipeline freshness: when the loader last wrote a row. Trading-day lag is a DQ check.
+      warn_after: {count: 4, period: day}
+      error_after: {count: 7, period: day}
+    tables:
+      - name: dim_companies
+        freshness: null
+        columns:
+          - name: company_id
+            data_tests: [unique, not_null]
+          - name: ticker
+            data_tests: [unique, not_null]
+      - name: dim_times
+        freshness: null
+        columns:
+          - name: time_id
+            data_tests: [unique, not_null]
+          - name: date_value
+            data_tests: [unique, not_null]
+      - name: dim_topics
+        freshness: null
+        columns:
+          - name: topic_id
+            data_tests: [unique, not_null]
+          - name: topic_name
+            data_tests: [unique, not_null]
+      - name: dim_news
+        columns:
+          - name: news_id
+            data_tests: [unique, not_null]
+          - name: news_hash
+            data_tests: [unique, not_null]
+          - name: overall_sentiment_score
+            data_tests:
+              - value_between: {arguments: {min_value: -1, max_value: 1}}
+      - name: fact_candles
+        columns:
+          - name: company_id
+            data_tests:
+              - not_null
+              - relationships: {arguments: {to: "source('warehouse', 'dim_companies')", field: company_id}}
+          - name: time_id
+            data_tests:
+              - not_null
+              - relationships: {arguments: {to: "source('warehouse', 'dim_times')", field: time_id}}
+      - name: fact_news_topics
+        freshness: null
+        columns:
+          - name: news_id
+            data_tests:
+              - relationships: {arguments: {to: "source('warehouse', 'dim_news')", field: news_id}}
+          - name: topic_id
+            data_tests:
+              - relationships: {arguments: {to: "source('warehouse', 'dim_topics')", field: topic_id}}
+      - name: fact_news_companies
+        freshness: null
+        columns:
+          - name: news_id
+            data_tests:
+              - relationships: {arguments: {to: "source('warehouse', 'dim_news')", field: news_id}}
+          - name: company_id
+            data_tests:
+              - relationships: {arguments: {to: "source('warehouse', 'dim_companies')", field: company_id}}
+          - name: ticker_sentiment_score
+            data_tests:
+              - value_between: {arguments: {min_value: -1, max_value: 1}}

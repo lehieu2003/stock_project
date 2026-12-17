@@ -1,0 +1,30 @@
+version: 2
+
+models:
+  - name: mart_price_trends
+    description: Daily candle per ticker with intraday change and direction. Feeds the dashboard price chart.
+    data_tests:
+      - unique_combination: {arguments: {columns: [ticker, date_value]}}
+    columns:
+      - name: daily_direction
+        data_tests:
+          - not_null
+          - accepted_values: {arguments: {values: [up, down, flat]}}
+  - name: mart_ticker_sentiment
+    description: Per-article sentiment for each ticker it mentions.
+    columns:
+      - name: ticker
+        data_tests: [not_null]
+  - name: mart_topic_sentiment
+    description: Per-article sentiment for each topic it covers.
+    columns:
+      - name: topic_name
+        data_tests: [not_null]
+  - name: mart_abnormal_volume
+    description: Ticker-days whose volume is at least twice the ticker's average.
+    columns:
+      - name: volume_ratio
+        data_tests:
+          - value_between: {arguments: {min_value: 2, max_value: 1.0e9}}
+  - name: mart_sector_performance
+    description: Average intraday change and total volume by sector, industry and day.

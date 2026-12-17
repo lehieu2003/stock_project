@@ -236,8 +236,29 @@ if dag is not None:
             return _run_project_command(_cli("load-warehouse-news", "--date", process_date))
 
         @task
-        def refresh_duckdb_marts() -> str:
+        def dq_raw_contract(data_interval_start=None) -> str:
+            process_date = process_date_for_interval(data_interval_start).isoformat()
+            return _run_project_command(_cli("dq-raw", "--date", process_date))
+
+        def _dq_silver_task(task_id: str, dataset: str):
+            @task(task_id=task_id)
+            def dq_silver(data_interval_start=None) -> str:
+                process_date = process_date_for_interval(data_interval_start).isoformat()
+                return _run_project_command(_cli("dq-silver", "--dataset", dataset, "--date", process_date))
+
+            return dq_silver
+
+        dq_silver_ohlcv = _dq_silver_task("dq_silver_ohlcv", "ohlcv")
+        dq_silver_news = _dq_silver_task("dq_silver_news", "news")
+
+        @task
+        def dbt_build() -> str:
+            # Staging views + mart tables + dbt data tests; fails the run if any test fails.
             return _run_project_command(_cli("refresh-marts"))
+
+        @task
+        def dbt_source_freshness() -> str:
+            return _run_project_command(_cli("check-freshness"))
 
         @task
         def validate_duckdb_warehouse() -> str:
@@ -246,12 +267,12 @@ if dag is not None:
         raw_synced = sync_raw_to_minio()
         ohlcv_loaded = load_duckdb_warehouse()
         news_loaded = load_duckdb_news()
-        marts_refreshed = refresh_duckdb_marts()
+        marts_built = dbt_build()
 
-        ingest_live_raw_data() >> raw_synced
-        raw_synced >> run_bronze_ohlcv() >> run_silver_ohlcv() >> ohlcv_loaded
-        raw_synced >> run_bronze_news_sentiment() >> run_silver_news_sentiment() >> news_loaded
-        [ohlcv_loaded, news_loaded] >> marts_refreshed >> validate_duckdb_warehouse()
+        ingest_live_raw_data() >> dq_raw_contract() >> raw_synced
+        raw_synced >> run_bronze_ohlcv() >> run_silver_ohlcv() >> dq_silver_ohlcv() >> ohlcv_loaded
+        raw_synced >> run_bronze_news_sentiment() >> run_silver_news_sentiment() >> dq_silver_news() >> news_loaded
+        [ohlcv_loaded, news_loaded] >> marts_built >> dbt_source_freshness() >> validate_duckdb_warehouse()
 
     stock_elt_daily()
 

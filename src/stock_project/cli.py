@@ -6,6 +6,7 @@ from pathlib import Path
 import sys
 
 from stock_project.config import AppConfig, ConfigError
+from stock_project.dq.runner import run_raw_contract_dq, run_silver_dq
 from stock_project.pipelines.raw_ingestion import ingest_companies, ingest_market_status, ingest_news, ingest_ohlcv
 from stock_project.storage.lake_paths import LakePathBuilder, S3LakePathBuilder
 from stock_project.storage.object_store import check_object_store, sync_local_raw_to_object_store
@@ -15,6 +16,7 @@ from stock_project.warehouse_ops.duckdb import (
     init_duckdb,
     load_silver_news,
     load_silver_ohlcv,
+    check_source_freshness,
     refresh_marts,
     validate_warehouse,
 )
@@ -50,17 +52,24 @@ def build_parser() -> argparse.ArgumentParser:
 
     refresh_marts_parser = subcommands.add_parser(
         "refresh-marts",
-        help="Create or replace DuckDB analytical mart views",
+        help="dbt build: staging views, mart tables and data tests against the warehouse",
     )
-    refresh_marts_parser.add_argument("--marts-sql", default="sql/marts.sql")
+    refresh_marts_parser.add_argument("--dbt-project", default="dbt")
+    refresh_marts_parser.add_argument("--select", help="dbt selector, e.g. 'marts' or '+mart_price_trends'")
+
+    freshness_parser = subcommands.add_parser(
+        "check-freshness",
+        help="dbt source freshness on warehouse load timestamps",
+    )
+    freshness_parser.add_argument("--dbt-project", default="dbt")
 
     export_marts_parser = subcommands.add_parser(
         "export-marts",
         help="Export DuckDB mart views to JSON files for the static dashboard",
     )
     export_marts_parser.add_argument("--output-dir", default="dashboard/data")
-    export_marts_parser.add_argument("--refresh", action="store_true", help="Refresh mart views before exporting")
-    export_marts_parser.add_argument("--marts-sql", default="sql/marts.sql")
+    export_marts_parser.add_argument("--refresh", action="store_true", help="Run dbt build before exporting")
+    export_marts_parser.add_argument("--dbt-project", default="dbt")
 
     validate_warehouse_parser = subcommands.add_parser(
         "validate-warehouse",
@@ -73,6 +82,21 @@ def build_parser() -> argparse.ArgumentParser:
     validate_warehouse_parser.add_argument("--min-price-trends", type=int, default=1)
     validate_warehouse_parser.add_argument("--min-topic-sentiment", type=int, default=1)
     validate_warehouse_parser.add_argument("--min-ticker-sentiment", type=int, default=1)
+
+    dq_silver_parser = subcommands.add_parser(
+        "dq-silver",
+        help="Data quality checks on a Silver dataset (one partition with --date); results go to dq_results",
+    )
+    dq_silver_parser.add_argument("--dataset", required=True, choices=["ohlcv", "news"])
+    dq_silver_parser.add_argument("--date", help="Validate only this partition (YYYY-MM-DD)")
+    dq_silver_parser.add_argument("--no-record", action="store_true", help="Do not write results to DuckDB")
+
+    dq_raw_parser = subcommands.add_parser(
+        "dq-raw",
+        help="Check raw API payloads for one date against provider schema contracts",
+    )
+    dq_raw_parser.add_argument("--date", required=True)
+    dq_raw_parser.add_argument("--no-record", action="store_true", help="Do not write results to DuckDB")
 
     show_path = subcommands.add_parser("show-lake-path", help="Print a deterministic data lake path")
     show_path.add_argument("--layer", required=True)
@@ -143,15 +167,20 @@ def main(argv: list[str] | None = None) -> int:
 
         if args.command == "refresh-marts":
             config = AppConfig.from_env(require_secrets=False)
-            result = refresh_marts(config.duckdb_path, Path(args.marts_sql))
+            result = refresh_marts(config.duckdb_path, Path(args.dbt_project), select=args.select)
             counts = ", ".join(f"{name}={rows}" for name, rows in result.marts.items())
             print(f"Refreshed marts: {counts}")
+            return 0
+
+        if args.command == "check-freshness":
+            config = AppConfig.from_env(require_secrets=False)
+            print(check_source_freshness(config.duckdb_path, Path(args.dbt_project)))
             return 0
 
         if args.command == "export-marts":
             config = AppConfig.from_env(require_secrets=False)
             if args.refresh:
-                refresh_marts(config.duckdb_path, Path(args.marts_sql))
+                refresh_marts(config.duckdb_path, Path(args.dbt_project))
             result = export_marts(config.duckdb_path, Path(args.output_dir))
             counts = ", ".join(f"{name}={rows}" for name, rows in result.rows.items())
             print(f"Exported marts to {Path(args.output_dir)}: {counts}")
@@ -174,6 +203,24 @@ def main(argv: list[str] | None = None) -> int:
                 failures = "; ".join(result.failures)
                 raise RuntimeError(f"Warehouse validation failed: {failures}; counts: {counts}")
             print(f"Warehouse validation OK: {counts}")
+            return 0
+
+        if args.command == "dq-silver":
+            config = AppConfig.from_env(require_secrets=False)
+            report = run_silver_dq(config, args.dataset, _optional_date(args.date), record=not args.no_record)
+            print(report.summary())
+            if not report.ok:
+                raise RuntimeError(f"Data quality failed for {report.dataset} [{report.partition}]")
+            return 0
+
+        if args.command == "dq-raw":
+            config = AppConfig.from_env(require_secrets=False)
+            reports = run_raw_contract_dq(config, date.fromisoformat(args.date), record=not args.no_record)
+            for report in reports:
+                print(report.summary())
+            failed = [report.dataset for report in reports if not report.ok]
+            if failed:
+                raise RuntimeError(f"Raw contract checks failed for {', '.join(failed)}")
             return 0
 
         if args.command == "show-lake-path":
