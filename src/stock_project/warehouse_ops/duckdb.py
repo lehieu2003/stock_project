@@ -1,12 +1,16 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
+from datetime import date
 import json
 from pathlib import Path
 import tempfile
 
 from stock_project.config import AppConfig
 from stock_project.storage.object_store import _s3_client
+
+SILVER_OHLCV_PREFIX = "silver/polygon/ohlcv/"
+SILVER_NEWS_PREFIX = "silver/alpha_vantage/news_sentiment/"
 
 MART_NAMES = [
     "mart_price_trends",
@@ -56,7 +60,12 @@ class WarehouseValidationResult:
         return not self.failures
 
 
-def load_silver_ohlcv(config: AppConfig, schema_sql_path: Path) -> WarehouseLoadResult:
+def load_silver_ohlcv(
+    config: AppConfig,
+    schema_sql_path: Path,
+    process_date: date | None = None,
+) -> WarehouseLoadResult:
+    """Load Silver OHLCV into DuckDB; only the `trading_date` partition when process_date is set."""
     try:
         import duckdb
     except ImportError as exc:
@@ -64,9 +73,10 @@ def load_silver_ohlcv(config: AppConfig, schema_sql_path: Path) -> WarehouseLoad
 
     with tempfile.TemporaryDirectory(prefix="stock_project_silver_ohlcv_") as tmp_dir:
         parquet_dir = Path(tmp_dir)
-        files = _download_silver_ohlcv_parquet(config, parquet_dir)
+        prefix = silver_partition_prefix(SILVER_OHLCV_PREFIX, "trading_date", process_date)
+        files = _download_silver_parquet(config, prefix, parquet_dir)
         if not files:
-            raise RuntimeError("No Silver OHLCV parquet files found in MinIO")
+            raise RuntimeError(f"No Silver OHLCV parquet files found in MinIO under {prefix}")
 
         config.duckdb_path.parent.mkdir(parents=True, exist_ok=True)
         schema_sql = schema_sql_path.read_text(encoding="utf-8")
@@ -130,7 +140,12 @@ def load_silver_ohlcv(config: AppConfig, schema_sql_path: Path) -> WarehouseLoad
         return WarehouseLoadResult(table="fact_candles", rows=int(rows))
 
 
-def load_silver_news(config: AppConfig, schema_sql_path: Path) -> WarehouseLoadResult:
+def load_silver_news(
+    config: AppConfig,
+    schema_sql_path: Path,
+    process_date: date | None = None,
+) -> WarehouseLoadResult:
+    """Load Silver news into DuckDB; only the `ingest_date` partition when process_date is set."""
     try:
         import duckdb
     except ImportError as exc:
@@ -138,16 +153,24 @@ def load_silver_news(config: AppConfig, schema_sql_path: Path) -> WarehouseLoadR
 
     with tempfile.TemporaryDirectory(prefix="stock_project_silver_news_") as tmp_dir:
         parquet_dir = Path(tmp_dir)
-        files = _download_silver_parquet(config, "silver/alpha_vantage/news_sentiment/", parquet_dir)
+        prefix = silver_partition_prefix(SILVER_NEWS_PREFIX, "ingest_date", process_date)
+        files = _download_silver_parquet(config, prefix, parquet_dir)
         if not files:
-            raise RuntimeError("No Silver news sentiment parquet files found in MinIO")
+            raise RuntimeError(f"No Silver news sentiment parquet files found in MinIO under {prefix}")
 
         config.duckdb_path.parent.mkdir(parents=True, exist_ok=True)
         schema_sql = schema_sql_path.read_text(encoding="utf-8")
         with duckdb.connect(str(config.duckdb_path)) as conn:
             conn.execute(schema_sql)
             conn.execute(
-                "CREATE OR REPLACE TEMP TABLE stage_news AS SELECT * FROM read_parquet(?, hive_partitioning = true)",
+                # One row per article: the same news_hash can sit in several ingest batches,
+                # and ON CONFLICT DO UPDATE cannot touch the same key twice in one statement.
+                """
+                CREATE OR REPLACE TEMP TABLE stage_news AS
+                SELECT *
+                FROM read_parquet(?, hive_partitioning = true, union_by_name = true)
+                QUALIFY row_number() OVER (PARTITION BY news_hash ORDER BY silver_loaded_at DESC NULLS LAST) = 1
+                """,
                 [[str(p) for p in files]],
             )
             conn.execute(
@@ -337,16 +360,17 @@ def validate_warehouse(duckdb_path: Path, minimum_counts: dict[str, int]) -> War
     return WarehouseValidationResult(counts=counts, failures=failures)
 
 
-def _download_silver_ohlcv_parquet(config: AppConfig, output_dir: Path) -> list[Path]:
-    return _download_silver_parquet(config, "silver/polygon/ohlcv/", output_dir)
+def silver_partition_prefix(dataset_prefix: str, partition_column: str, process_date: date | None) -> str:
+    """Object-store prefix for a whole Silver dataset, or for one date partition of it."""
+    if process_date is None:
+        return dataset_prefix
+    return f"{dataset_prefix.rstrip('/')}/{partition_column}={process_date.isoformat()}/"
 
 
 def _download_silver_parquet(config: AppConfig, prefix: str, output_dir: Path) -> list[Path]:
     client = _s3_client(config)
-    response = client.list_objects_v2(Bucket=config.minio_bucket, Prefix=prefix)
     files: list[Path] = []
-    for item in response.get("Contents", []):
-        key = item["Key"]
+    for key in _list_object_keys(client, config.minio_bucket, prefix):
         if not key.endswith(".parquet"):
             continue
         output_path = output_dir / key
@@ -354,3 +378,15 @@ def _download_silver_parquet(config: AppConfig, prefix: str, output_dir: Path) -
         client.download_file(config.minio_bucket, key, str(output_path))
         files.append(output_path)
     return files
+
+
+def _list_object_keys(client, bucket: str, prefix: str) -> list[str]:
+    """List every key under prefix; list_objects_v2 returns at most 1000 keys per page."""
+    keys: list[str] = []
+    request = {"Bucket": bucket, "Prefix": prefix}
+    while True:
+        response = client.list_objects_v2(**request)
+        keys.extend(item["Key"] for item in response.get("Contents", []))
+        if not response.get("IsTruncated"):
+            return keys
+        request["ContinuationToken"] = response["NextContinuationToken"]

@@ -59,6 +59,73 @@ folder at `/opt/stock_project/warehouse/stock_airflow.duckdb`, which appears on
 Windows as `warehouse/stock_airflow.duckdb`. Close any VS Code DuckDB connection
 to that file before running the Airflow DAG, because DuckDB uses file locks.
 
+## Incremental Processing
+
+Every lake job runs in one of two modes:
+
+- **Incremental** (`--date YYYY-MM-DD`, or `PROCESS_DATE`): reads only that
+  date's partition and replaces only that partition in the output, using Spark
+  dynamic partition overwrite. Rerunning the same date is idempotent; other
+  dates are untouched.
+- **Full rebuild** (no date): reads everything and rewrites the whole dataset.
+  Use it after a schema or logic change.
+
+| Layer | Partition key | Incremental input |
+|---|---|---|
+| raw OHLCV | `date=YYYY-MM-DD` | written by `ingest-ohlcv` |
+| raw news | `time_from=YYYYMMDD` (window start) | written by `ingest-news` |
+| bronze/silver OHLCV | `trading_date` | `raw/.../date=<d>/`, `bronze/.../trading_date=<d>/` |
+| bronze/silver news | `ingest_date` (= raw `time_from` date) | `raw/.../time_from=<d>/`, `bronze/.../ingest_date=<d>/` |
+| DuckDB load | n/a | `silver/.../trading_date=<d>/`, `silver/.../ingest_date=<d>/` |
+
+Deduplication rules:
+
+- OHLCV: one row per `ticker` + `trading_date`. When several raw files exist
+  for the same day (a rerun), the newest raw file wins; raw file names carry a
+  UTC run timestamp and bronze keeps `source_file`.
+- News: deduplicated by `news_hash` inside each ingest batch. The same article
+  can appear in more than one `ingest_date` partition; the DuckDB upsert on
+  `news_hash` keeps one row, from the most recently loaded batch.
+- DuckDB facts use delete-then-insert per key and dimensions use
+  `ON CONFLICT`, so reloading a date does not duplicate rows.
+
+Silver news used to be partitioned by `published_date`. After upgrading, run
+one full rebuild of the news bronze and silver jobs (no `--date`) so the lake
+uses the `ingest_date` layout everywhere.
+
+Run one date by hand:
+
+```powershell
+python -m stock_project.cli sync-raw-to-object-store --date 2025-06-03
+docker compose exec -T spark /opt/spark/bin/spark-submit --master local[*] --packages org.apache.hadoop:hadoop-aws:3.3.4 scripts/spark_bronze_ohlcv.py --date 2025-06-03
+docker compose exec -T spark /opt/spark/bin/spark-submit --master local[*] --packages org.apache.hadoop:hadoop-aws:3.3.4 scripts/spark_silver_ohlcv.py --date 2025-06-03
+python -m stock_project.cli load-warehouse-ohlcv --date 2025-06-03
+```
+
+## Airflow Scheduling
+
+`stock_elt_daily` runs on weekdays at 06:00 UTC (`0 6 * * 1-5`). Each run
+owns the trading day its data interval starts on, and every task receives
+that date from Airflow, not from `.env`:
+
+| Run starts | Data interval | Date processed |
+|---|---|---|
+| Tue 06:00 | Mon 06:00 -> Tue 06:00 | Monday |
+| Mon 06:00 | Fri 06:00 -> Mon 06:00 | Friday |
+
+News is ingested for the exact data interval (`time_from`/`time_to`), so the
+Monday run also collects weekend news under Friday's partition.
+
+Reliability settings (in `DEFAULT_ARGS`):
+
+- `retries` (default 2, `AIRFLOW_TASK_RETRIES`) with exponential backoff
+  from 2 to 20 minutes; `execution_timeout` 30 minutes per task;
+  `dagrun_timeout` 3 hours.
+- `max_active_runs=1`, because DuckDB allows one writer and runs share MinIO
+  prefixes.
+- `on_failure_callback` appends one JSON line per failed attempt to
+  `data_lake/logs/pipeline_failures.jsonl` and logs it.
+
 Airflow UI:
 
 - URL: `http://localhost:8080`
@@ -77,8 +144,10 @@ the Airflow container:
 AIRFLOW_ENABLE_LIVE_INGESTION=true
 AIRFLOW_LIVE_INGEST_DATASETS=ohlcv,news
 AIRFLOW_OHLCV_TICKERS=AAPL,MSFT
-AIRFLOW_OHLCV_DATE=2025-06-03
+AIRFLOW_NEWS_TICKERS=AAPL
 ```
+
+The trading date and news window come from the run's data interval.
 
 To enable the monthly PostgreSQL source refresh:
 
@@ -98,6 +167,23 @@ Use small windows first. Verify raw output and metadata before expanding a run.
 Backfill should move through the same layers as the daily DAG: raw JSON,
 MinIO sync, Spark Bronze, Spark Silver, DuckDB load, mart refresh, and warehouse
 validation.
+
+Preferred: let Airflow backfill, one run per trading day. `-s` is the first
+trading day; `-e` is the day after the last one (runs start at 06:00 UTC, so
+a run on the `-e` date is not included):
+
+```powershell
+docker compose exec -T airflow airflow dags backfill stock_elt_daily -s 2025-05-30 -e 2025-06-04
+```
+
+This creates runs for Fri 2025-05-30, Mon 2025-06-02 and Tue 2025-06-03.
+With `AIRFLOW_ENABLE_LIVE_INGESTION=true` each run calls the APIs for its own
+day; otherwise raw files for those dates must already exist under
+`data_lake/raw/`. A manual "Trigger DAG" with a logical date processes the
+last complete interval before that date, so use backfill to target specific
+days.
+
+Manual full rebuild of every layer (no `--date`):
 
 ```powershell
 python -m stock_project.cli ingest-ohlcv --ticker AAPL --date 2024-01-02
@@ -119,20 +205,6 @@ raw file appears under `data_lake/raw/polygon/ohlcv/date=...`, then expand the
 date list. For a larger news backfill, use narrow Alpha Vantage time windows
 such as one day at a time to reduce API quota and retry impact.
 
-If Airflow should do the backfill orchestration, set the relevant `.env` values
-and trigger `stock_elt_daily` manually from the UI. Use explicit dates/windows
-instead of relying on defaults:
-
-```powershell
-AIRFLOW_ENABLE_LIVE_INGESTION=true
-AIRFLOW_LIVE_INGEST_DATASETS=ohlcv,news
-AIRFLOW_OHLCV_TICKERS=AAPL
-AIRFLOW_OHLCV_DATE=2024-01-02
-AIRFLOW_NEWS_TIME_FROM=20240101T0000
-AIRFLOW_NEWS_TIME_TO=20240102T0000
-AIRFLOW_NEWS_TICKERS=AAPL
-```
-
 After changing `.env` values used by Airflow, recreate the Airflow container:
 
 ```powershell
@@ -142,7 +214,8 @@ docker compose up -d --force-recreate airflow
 ## Debug Failed Ingestion
 
 1. Check the command output.
-2. Check `data_lake/logs/ingestion_runs.jsonl`.
+2. Check `data_lake/logs/ingestion_runs.jsonl` and, for Airflow runs,
+   `data_lake/logs/pipeline_failures.jsonl`.
 3. Confirm API keys exist in `.env`.
 4. Retry with a smaller date window or a single ticker.
 

@@ -1,8 +1,12 @@
 from __future__ import annotations
 
-from datetime import datetime, timedelta, timezone
+from datetime import date, datetime, timedelta, timezone
+import json
+import logging
 import os
+from pathlib import Path
 import subprocess
+from typing import Any
 
 try:
     from airflow.decorators import dag, task
@@ -13,6 +17,12 @@ except ImportError:
 
 PROJECT_DIR = "/opt/stock_project"
 HADOOP_AWS_PACKAGE = "org.apache.hadoop:hadoop-aws:3.3.4"
+# Weekdays at 06:00 UTC. Each run's data interval starts on the trading day it processes:
+# Tue 06:00 handles Monday, Mon 06:00 handles Friday (interval Fri 06:00 -> Mon 06:00).
+DAILY_SCHEDULE = "0 6 * * 1-5"
+FAILURE_LOG_RELATIVE_PATH = "logs/pipeline_failures.jsonl"
+
+log = logging.getLogger(__name__)
 
 
 def _env_bool(name: str, default: bool = False) -> bool:
@@ -68,7 +78,7 @@ def _run_project_command(command: list[str]) -> str:
     return result.stdout.strip()
 
 
-def _run_spark_script(script_path: str) -> str:
+def _run_spark_script(script_path: str, script_args: list[str] | None = None) -> str:
     try:
         import docker
     except ImportError as exc:
@@ -84,6 +94,7 @@ def _run_spark_script(script_path: str) -> str:
         "--packages",
         HADOOP_AWS_PACKAGE,
         script_path,
+        *(script_args or []),
     ]
     result = container.exec_run(
         command,
@@ -103,18 +114,77 @@ def _run_spark_script(script_path: str) -> str:
     return output
 
 
+def process_date_for_interval(data_interval_start: datetime) -> date:
+    """The trading/ingestion date a run owns: the UTC date its data interval starts on."""
+    return data_interval_start.astimezone(timezone.utc).date()
+
+
+def news_window_for_interval(data_interval_start: datetime, data_interval_end: datetime) -> tuple[str, str]:
+    """Alpha Vantage time_from/time_to (YYYYMMDDTHHMM) covering exactly the run's data interval."""
+    fmt = "%Y%m%dT%H%M"
+    return (
+        data_interval_start.astimezone(timezone.utc).strftime(fmt),
+        data_interval_end.astimezone(timezone.utc).strftime(fmt),
+    )
+
+
+def _cli(*args: str) -> list[str]:
+    return ["python", "-m", "stock_project.cli", *args]
+
+
+def record_task_failure(context: dict[str, Any]) -> None:
+    """on_failure_callback: append one JSON line per failed task attempt for later monitoring."""
+    task_instance = context.get("task_instance")
+    dag_run = context.get("dag_run")
+    interval_start = context.get("data_interval_start")
+    event = {
+        "event": "task_failed",
+        "recorded_at": datetime.now(timezone.utc).isoformat(),
+        "dag_id": getattr(task_instance, "dag_id", None),
+        "task_id": getattr(task_instance, "task_id", None),
+        "run_id": getattr(dag_run, "run_id", None),
+        "try_number": getattr(task_instance, "try_number", None),
+        "data_interval_start": interval_start.isoformat() if interval_start else None,
+        "exception": str(context.get("exception"))[:2000],
+    }
+    log.error("Pipeline task failed: %s", json.dumps(event))
+    lake_root = Path(os.environ.get("LOCAL_DATA_LAKE_PATH", f"{PROJECT_DIR}/data_lake"))
+    failure_log = lake_root / FAILURE_LOG_RELATIVE_PATH
+    try:
+        failure_log.parent.mkdir(parents=True, exist_ok=True)
+        with failure_log.open("a", encoding="utf-8") as handle:
+            handle.write(json.dumps(event) + "\n")
+    except OSError:
+        log.exception("Could not write failure log %s", failure_log)
+
+
+DEFAULT_ARGS = {
+    "owner": "data-eng",
+    "retries": _env_int("AIRFLOW_TASK_RETRIES", 2),
+    "retry_delay": timedelta(minutes=2),
+    "retry_exponential_backoff": True,
+    "max_retry_delay": timedelta(minutes=20),
+    "execution_timeout": timedelta(minutes=30),
+    "on_failure_callback": record_task_failure,
+}
+
+
 if dag is not None:
 
     @dag(
         dag_id="stock_elt_daily",
-        start_date=datetime(2024, 1, 1),
-        schedule="@daily",
+        start_date=datetime(2024, 1, 1, tzinfo=timezone.utc),
+        schedule=DAILY_SCHEDULE,
         catchup=False,
-        tags=["stock", "elt", "minio", "spark", "duckdb"],
+        # One run at a time: DuckDB is a single-writer file and runs share MinIO prefixes.
+        max_active_runs=1,
+        dagrun_timeout=timedelta(hours=3),
+        default_args=DEFAULT_ARGS,
+        tags=["stock", "elt", "minio", "spark", "duckdb", "incremental"],
     )
     def stock_elt_daily():
         @task
-        def ingest_live_raw_data() -> str:
+        def ingest_live_raw_data(data_interval_start=None, data_interval_end=None) -> str:
             if not _env_bool("AIRFLOW_ENABLE_LIVE_INGESTION", default=False):
                 return "Live raw ingestion skipped; using existing local raw files"
 
@@ -123,78 +193,55 @@ if dag is not None:
             outputs: list[str] = []
 
             if "news" in datasets:
-                command = [
-                    "python",
-                    "-m",
-                    "stock_project.cli",
-                    "ingest-news",
-                    "--time-from",
-                    _env_or_default("AIRFLOW_NEWS_TIME_FROM", "20240101T0000"),
-                ]
-                news_time_to = _env_or_default("AIRFLOW_NEWS_TIME_TO", "")
+                time_from, time_to = news_window_for_interval(data_interval_start, data_interval_end)
+                command = _cli("ingest-news", "--time-from", time_from, "--time-to", time_to)
                 news_tickers = _env_or_default("AIRFLOW_NEWS_TICKERS", "")
-                if news_time_to:
-                    command.extend(["--time-to", news_time_to])
                 if news_tickers:
                     command.extend(["--tickers", news_tickers])
                 outputs.append(_run_project_command(command))
 
             if "ohlcv" in datasets:
-                default_trading_date = (datetime.now(timezone.utc).date() - timedelta(days=1)).isoformat()
-                trading_date = _env_or_default("AIRFLOW_OHLCV_DATE", default_trading_date)
+                trading_date = process_date_for_interval(data_interval_start).isoformat()
                 for ticker in _env_csv("AIRFLOW_OHLCV_TICKERS", "AAPL"):
-                    outputs.append(
-                        _run_project_command(
-                            [
-                                "python",
-                                "-m",
-                                "stock_project.cli",
-                                "ingest-ohlcv",
-                                "--ticker",
-                                ticker,
-                                "--date",
-                                trading_date,
-                            ]
-                        )
-                    )
+                    outputs.append(_run_project_command(_cli("ingest-ohlcv", "--ticker", ticker, "--date", trading_date)))
 
             return "\n".join(outputs) if outputs else "No live raw ingestion datasets selected"
 
         @task
-        def sync_raw_to_minio() -> str:
-            return _run_project_command(["python", "-m", "stock_project.cli", "sync-raw-to-object-store"])
+        def sync_raw_to_minio(data_interval_start=None) -> str:
+            process_date = process_date_for_interval(data_interval_start).isoformat()
+            return _run_project_command(_cli("sync-raw-to-object-store", "--date", process_date))
+
+        def _spark_task(task_id: str, script_path: str):
+            @task(task_id=task_id)
+            def run_spark(data_interval_start=None) -> str:
+                process_date = process_date_for_interval(data_interval_start).isoformat()
+                return _run_spark_script(script_path, ["--date", process_date])
+
+            return run_spark
+
+        run_bronze_ohlcv = _spark_task("run_bronze_ohlcv", "scripts/spark_bronze_ohlcv.py")
+        run_silver_ohlcv = _spark_task("run_silver_ohlcv", "scripts/spark_silver_ohlcv.py")
+        run_bronze_news_sentiment = _spark_task("run_bronze_news_sentiment", "scripts/spark_bronze_news_sentiment.py")
+        run_silver_news_sentiment = _spark_task("run_silver_news_sentiment", "scripts/spark_silver_news_sentiment.py")
 
         @task
-        def run_bronze_ohlcv() -> str:
-            return _run_spark_script("scripts/spark_bronze_ohlcv.py")
+        def load_duckdb_warehouse(data_interval_start=None) -> str:
+            process_date = process_date_for_interval(data_interval_start).isoformat()
+            return _run_project_command(_cli("load-warehouse-ohlcv", "--date", process_date))
 
         @task
-        def run_silver_ohlcv() -> str:
-            return _run_spark_script("scripts/spark_silver_ohlcv.py")
-
-        @task
-        def run_bronze_news_sentiment() -> str:
-            return _run_spark_script("scripts/spark_bronze_news_sentiment.py")
-
-        @task
-        def run_silver_news_sentiment() -> str:
-            return _run_spark_script("scripts/spark_silver_news_sentiment.py")
-
-        @task
-        def load_duckdb_warehouse() -> str:
-            return _run_project_command(["python", "-m", "stock_project.cli", "load-warehouse-ohlcv"])
-
-        @task
-        def load_duckdb_news() -> str:
-            return _run_project_command(["python", "-m", "stock_project.cli", "load-warehouse-news"])
+        def load_duckdb_news(data_interval_start=None) -> str:
+            process_date = process_date_for_interval(data_interval_start).isoformat()
+            return _run_project_command(_cli("load-warehouse-news", "--date", process_date))
 
         @task
         def refresh_duckdb_marts() -> str:
-            return _run_project_command(["python", "-m", "stock_project.cli", "refresh-marts"])
+            return _run_project_command(_cli("refresh-marts"))
 
         @task
         def validate_duckdb_warehouse() -> str:
-            return _run_project_command(["python", "-m", "stock_project.cli", "validate-warehouse"])
+            return _run_project_command(_cli("validate-warehouse"))
 
         raw_synced = sync_raw_to_minio()
         ohlcv_loaded = load_duckdb_warehouse()
@@ -213,6 +260,8 @@ if dag is not None:
         start_date=datetime(2024, 1, 1),
         schedule="@monthly",
         catchup=False,
+        max_active_runs=1,
+        default_args=DEFAULT_ARGS,
         tags=["stock", "source", "postgres", "monthly"],
     )
     def stock_source_monthly():
