@@ -1,0 +1,47 @@
+version: 2
+
+models:
+  - name: stg_candles
+    description: One daily OHLCV candle per ticker and trading date.
+    data_tests:
+      - unique_combination: {arguments: {columns: [ticker, trading_date]}}
+    columns:
+      - name: ticker
+        data_tests: [not_null]
+      - name: trading_date
+        data_tests: [not_null]
+      - name: volume
+        data_tests:
+          - value_between: {arguments: {min_value: 0, max_value: 1.0e15}}
+  - name: stg_companies
+    columns:
+      - name: ticker
+        data_tests: [unique, not_null]
+  - name: stg_news
+    columns:
+      - name: news_hash
+        data_tests: [unique, not_null]
+      - name: overall_sentiment_label
+        data_tests:
+          - accepted_values:
+              arguments:
+                values: [Bearish, Somewhat-Bearish, Neutral, Somewhat-Bullish, Bullish]
+  - name: stg_news_tickers
+    data_tests:
+      - unique_combination: {arguments: {columns: [news_id, ticker]}}
+    columns:
+      - name: ticker_sentiment_label
+        data_tests:
+          - accepted_values:
+              arguments:
+                values: [Bearish, Somewhat-Bearish, Neutral, Somewhat-Bullish, Bullish]
+      - name: relevance_score
+        data_tests:
+          - value_between: {arguments: {min_value: 0, max_value: 1}}
+  - name: stg_news_topics
+    data_tests:
+      - unique_combination: {arguments: {columns: [news_id, topic_name]}}
+    columns:
+      - name: relevance_score
+        data_tests:
+          - value_between: {arguments: {min_value: 0, max_value: 1}}

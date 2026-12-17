@@ -1,0 +1,22 @@
+name: stock_dbt
+version: "1.0.0"
+config-version: 2
+profile: stock_dbt
+
+model-paths: ["models"]
+test-paths: ["tests"]
+macro-paths: ["macros"]
+target-path: "target"
+clean-targets: ["target", "dbt_packages"]
+
+models:
+  stock_dbt:
+    staging:
+      +materialized: view
+    marts:
+      # Tables, not views: the dashboard export and any downstream reader get a
+      # stable snapshot and do not re-run joins on every read.
+      +materialized: table
+
+tests:
+  +store_failures: false

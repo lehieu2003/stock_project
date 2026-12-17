@@ -23,6 +23,7 @@ docker compose run --rm spark /opt/spark/bin/spark-submit --master local[*] --pa
 python -m stock_project.cli load-warehouse-ohlcv
 python -m stock_project.cli load-warehouse-news
 python -m stock_project.cli refresh-marts
+python -m stock_project.cli check-freshness
 python -m stock_project.cli validate-warehouse
 python -m stock_project.cli export-marts --refresh
 python -m http.server 8088
@@ -46,10 +47,10 @@ write `silver/alpha_vantage/news_sentiment`.
 The warehouse loader reads Silver OHLCV parquet from MinIO and loads DuckDB
 `dim_companies`, `dim_times`, and `fact_candles`. The news loader populates
 `dim_news`, `dim_topics`, `fact_news_topics`, and `fact_news_companies`.
-Version 1 treats DuckDB mart views as the gold layer; `refresh-marts` creates
-or replaces those analytical views. Run `validate-warehouse` after refreshing
-marts to verify that the core warehouse tables and daily analytical marts are
-present and non-empty.
+The gold layer is the dbt project in `dbt/` (see "dbt Transformations").
+`refresh-marts` runs `dbt build`: staging views, mart tables and every dbt
+data test. Run `validate-warehouse` afterwards to verify that the core
+warehouse tables and marts are present and non-empty.
 Run `export-marts` to write dashboard-ready JSON files under
 `dashboard/data/`.
 Serve the repository root and open `http://localhost:8088/dashboard_report/` to
@@ -101,6 +102,100 @@ docker compose exec -T spark /opt/spark/bin/spark-submit --master local[*] --pac
 docker compose exec -T spark /opt/spark/bin/spark-submit --master local[*] --packages org.apache.hadoop:hadoop-aws:3.3.4 scripts/spark_silver_ohlcv.py --date 2025-06-03
 python -m stock_project.cli load-warehouse-ohlcv --date 2025-06-03
 ```
+
+## dbt Transformations
+
+`dbt/` is a dbt-duckdb project over the same DuckDB file the loaders write.
+
+- `models/staging/sources.yml`: the warehouse tables as sources, with
+  `unique`, `not_null`, `relationships` and range tests, and source
+  freshness on `loaded_at` (warn after 4 days, error after 7).
+- `models/staging/`: views that join facts to their dimensions.
+- `models/marts/`: the five marts the dashboard reads, materialized as tables,
+  with the same names and columns as the old `sql/marts.sql` views.
+- `tests/`: custom generic tests (`value_between`, `unique_combination`) and
+  a singular OHLC consistency test.
+
+```powershell
+pip install -r requirements-dbt.txt
+python -m stock_project.cli refresh-marts                    # dbt build
+python -m stock_project.cli refresh-marts --select +mart_price_trends
+python -m stock_project.cli check-freshness                  # dbt source freshness
+cd dbt; dbt docs generate --profiles-dir .; dbt docs serve --profiles-dir .
+```
+
+A failing source test makes dbt skip every model downstream of it, so bad
+data stops before the marts. In Airflow, dbt runs from its own virtualenv
+(`/opt/airflow/dbt_venv`, created on container start and rebuilt when
+`requirements-dbt.txt` changes) so its dependencies never clash with
+Airflow's.
+
+## Data Quality
+
+`stock_project.dq` checks data before it moves to the next layer and appends
+every result to the `dq_results` table in DuckDB. Failing an `error` check
+fails the command (and the Airflow task); `warn` checks are only recorded.
+
+| Command | Where in the DAG | Checks |
+|---|---|---|
+| `dq-raw --date D` | after ingestion | raw payloads vs provider contracts: unreadable files, missing required fields (also catches Alpha Vantage rate-limit bodies), new fields (warn) |
+| `dq-silver --dataset ohlcv --date D` | before `load-warehouse-ohlcv` | schema contract (missing/retyped columns, new columns warn), row count, nulls, duplicate `ticker`+`trading_date`, OHLC ranges, rows outside the partition, zero-volume ratio and >50% moves (warn), row count vs recent history (warn) |
+| `dq-silver --dataset news --date D` | before `load-warehouse-news` | schema contract, row count, nulls, duplicate `news_hash`, sentiment score range and labels, nested ticker relevance range, null `time_published` and articles without tickers (warn) |
+| dbt tests | `dbt_build` | integrity and ranges on warehouse tables, staging and marts |
+| dbt source freshness | `dbt_source_freshness` | time since the last warehouse load |
+
+Inspect results:
+
+```sql
+SELECT checked_at, dataset, partition, check_name, status, observed_value, threshold, details
+FROM dq_results
+WHERE status <> 'pass'
+ORDER BY checked_at DESC;
+```
+
+Thresholds and contracts live in `src/stock_project/dq/suites.py`. When a
+provider adds a field on purpose, add it to the contract there.
+
+## Lineage
+
+Lineage uses OpenLineage with Marquez as the backend. It is optional and off
+by default.
+
+```powershell
+docker compose --profile lineage up -d marquez-db marquez marquez-web
+# in .env:
+OPENLINEAGE_URL=http://marquez:5000
+AIRFLOW_OPENLINEAGE_DISABLED=false
+docker compose up -d --force-recreate airflow
+```
+
+Marquez UI: `http://localhost:3000`; API: `http://localhost:5002`.
+
+Who emits what:
+
+| Step | Emitter | Datasets |
+|---|---|---|
+| Airflow tasks | Airflow OpenLineage provider | job runs `stock_elt_daily.<task>` |
+| `ingest-*`, `sync-raw-to-object-store`, `load-warehouse-*`, `dq-*`, `export-marts` | `stock_project.observability.lineage` | API -> `file:` raw -> `s3://stock-lake` raw; `s3://stock-lake` silver -> DuckDB tables; DQ results as `dataQualityAssertions` facets; marts -> dashboard JSON |
+| Spark bronze/silver | openlineage-spark listener (added to `spark-submit` by the DAG) | `s3://stock-lake` raw -> bronze -> silver, plus column lineage |
+| dbt | `dbt-ol` | every source, model and test |
+
+Every child run (CLI command, Spark app, dbt) carries the Airflow task as its
+parent run, so Marquez nests it under the task. Dataset names are
+shared across emitters so the graph is connected from the APIs to the
+dashboard files:
+
+- S3: namespace `s3://stock-lake`, name = dataset root such as
+  `silver/polygon/ohlcv`. The Spark listener is configured to cut
+  `key=value` partition segments and file names
+  (`spark.openlineage.dataset.removePath.pattern`).
+- DuckDB: namespace `duckdb://<absolute DuckDB path>`, name
+  `<file stem>.main.<table>`, which is what dbt-ol emits.
+
+Spark also emits small `map_partitions_parallel_collection` jobs for its
+partition discovery; they sit beside the main graph and can be ignored.
+Lineage emission never fails a pipeline step: if Marquez is down, the
+event is logged and dropped.
 
 ## Airflow Scheduling
 

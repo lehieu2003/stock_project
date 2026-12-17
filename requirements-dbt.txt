@@ -1,0 +1,6 @@
+# dbt runs in its own virtualenv (see docker-compose airflow command) so its
+# pins never fight Airflow's. Keep duckdb in the same major line as requirements.txt.
+dbt-core>=1.10,<2
+dbt-duckdb>=1.10,<2
+duckdb>=1.0,<2
+openlineage-dbt>=1.30,<2

@@ -18,6 +18,7 @@ The v1 dashboard direction is documented in `docs/FRONTEND_DASHBOARD.md`.
 
 ```powershell
 pip install -r requirements.txt
+pip install -r requirements-dbt.txt   # dbt + dbt-ol (ideally in a separate venv)
 pip install -e .
 ```
 
@@ -66,7 +67,9 @@ docker compose run --rm spark /opt/spark/bin/spark-submit --master local[*] --pa
 docker compose run --rm spark /opt/spark/bin/spark-submit --master local[*] --packages org.apache.hadoop:hadoop-aws:3.3.4 scripts/spark_silver_news_sentiment.py
 python -m stock_project.cli load-warehouse-ohlcv
 python -m stock_project.cli load-warehouse-news
-python -m stock_project.cli refresh-marts
+python -m stock_project.cli dq-silver --dataset ohlcv --date 2025-06-03
+python -m stock_project.cli refresh-marts          # dbt build (models + data tests)
+python -m stock_project.cli check-freshness        # dbt source freshness
 python -m stock_project.cli validate-warehouse
 python -m stock_project.cli export-marts --refresh
 python -m http.server 8088
@@ -106,9 +109,16 @@ the repo root and open `http://localhost:8088/dashboard_report/`.
 - Alpha Vantage news sentiment and Polygon OHLC data are queried as JSON and
   converted to Parquet for the data lake.
 - Parquet data is stored in MinIO, then transformed with Spark using S3A paths.
-- DuckDB exposes the analytical Galaxy Schema and marts.
+- DuckDB holds the analytical Galaxy Schema; dbt (`dbt/`) builds staging views
+  and mart tables on top of it and tests them.
+- Data quality checks run on raw payloads and every Silver partition before it
+  is loaded; results are kept in the `dq_results` table.
+- OpenLineage (optional, Marquez UI) traces every dataset from the source APIs
+  through Spark, DuckDB and dbt to the dashboard files.
 - Airflow orchestrates ingestion, transformation, quality checks, and warehouse
   loads.
+
+See `docs/OPERATIONS.md` for dbt, data quality and lineage details.
 
 ## Secrets
 

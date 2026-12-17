@@ -1,0 +1,10 @@
+stock_dbt:
+  target: dev
+  outputs:
+    dev:
+      type: duckdb
+      # Same file the Python loaders write. Relative paths resolve from the
+      # directory dbt is launched in (the repo root for the CLI and Airflow).
+      path: "{{ env_var('DUCKDB_PATH', 'warehouse/stock.duckdb') }}"
+      schema: main
+      threads: 1

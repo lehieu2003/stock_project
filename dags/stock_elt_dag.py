@@ -51,12 +51,30 @@ def _env_int(name: str, default: int) -> int:
     return int(value)
 
 
+def lineage_parent_env() -> dict[str, str]:
+    """OPENLINEAGE_PARENT_ID for the running task, so child runs nest under it in Marquez.
+
+    Empty when lineage is off or there is no Airflow task context (tests, local runs).
+    """
+    if not os.environ.get("OPENLINEAGE_URL", "").strip():
+        return {}
+    try:
+        from airflow.operators.python import get_current_context
+        from airflow.providers.openlineage.plugins.macros import lineage_parent_id
+
+        return {"OPENLINEAGE_PARENT_ID": lineage_parent_id(get_current_context()["ti"])}
+    except Exception:  # lineage must never break the pipeline
+        log.warning("Could not resolve OpenLineage parent run id", exc_info=True)
+        return {}
+
+
 def _run_project_command(command: list[str]) -> str:
     timeout_seconds = _env_int("AIRFLOW_COMMAND_TIMEOUT_SECONDS", 600)
     try:
         result = subprocess.run(
             command,
             cwd=PROJECT_DIR,
+            env={**os.environ, **lineage_parent_env()},
             text=True,
             capture_output=True,
             timeout=timeout_seconds,
@@ -84,15 +102,19 @@ def _run_spark_script(script_path: str, script_args: list[str] | None = None) ->
     except ImportError as exc:
         raise RuntimeError("docker Python package is required for Airflow Spark orchestration") from exc
 
+    from stock_project.observability.lineage import spark_submit_lineage_args
+
     container_name = os.environ.get("SPARK_CONTAINER_NAME", "stock_project_spark")
     client = docker.from_env()
     container = client.containers.get(container_name)
+    lineage_packages, lineage_conf = spark_submit_lineage_args({**os.environ, **lineage_parent_env()})
     command = [
         "/opt/spark/bin/spark-submit",
         "--master",
         "local[*]",
         "--packages",
-        HADOOP_AWS_PACKAGE,
+        ",".join([HADOOP_AWS_PACKAGE, *lineage_packages]),
+        *lineage_conf,
         script_path,
         *(script_args or []),
     ]
@@ -236,8 +258,29 @@ if dag is not None:
             return _run_project_command(_cli("load-warehouse-news", "--date", process_date))
 
         @task
-        def refresh_duckdb_marts() -> str:
+        def dq_raw_contract(data_interval_start=None) -> str:
+            process_date = process_date_for_interval(data_interval_start).isoformat()
+            return _run_project_command(_cli("dq-raw", "--date", process_date))
+
+        def _dq_silver_task(task_id: str, dataset: str):
+            @task(task_id=task_id)
+            def dq_silver(data_interval_start=None) -> str:
+                process_date = process_date_for_interval(data_interval_start).isoformat()
+                return _run_project_command(_cli("dq-silver", "--dataset", dataset, "--date", process_date))
+
+            return dq_silver
+
+        dq_silver_ohlcv = _dq_silver_task("dq_silver_ohlcv", "ohlcv")
+        dq_silver_news = _dq_silver_task("dq_silver_news", "news")
+
+        @task
+        def dbt_build() -> str:
+            # Staging views + mart tables + dbt data tests; fails the run if any test fails.
             return _run_project_command(_cli("refresh-marts"))
+
+        @task
+        def dbt_source_freshness() -> str:
+            return _run_project_command(_cli("check-freshness"))
 
         @task
         def validate_duckdb_warehouse() -> str:
@@ -246,12 +289,12 @@ if dag is not None:
         raw_synced = sync_raw_to_minio()
         ohlcv_loaded = load_duckdb_warehouse()
         news_loaded = load_duckdb_news()
-        marts_refreshed = refresh_duckdb_marts()
+        marts_built = dbt_build()
 
-        ingest_live_raw_data() >> raw_synced
-        raw_synced >> run_bronze_ohlcv() >> run_silver_ohlcv() >> ohlcv_loaded
-        raw_synced >> run_bronze_news_sentiment() >> run_silver_news_sentiment() >> news_loaded
-        [ohlcv_loaded, news_loaded] >> marts_refreshed >> validate_duckdb_warehouse()
+        ingest_live_raw_data() >> dq_raw_contract() >> raw_synced
+        raw_synced >> run_bronze_ohlcv() >> run_silver_ohlcv() >> dq_silver_ohlcv() >> ohlcv_loaded
+        raw_synced >> run_bronze_news_sentiment() >> run_silver_news_sentiment() >> dq_silver_news() >> news_loaded
+        [ohlcv_loaded, news_loaded] >> marts_built >> dbt_source_freshness() >> validate_duckdb_warehouse()
 
     stock_elt_daily()
 

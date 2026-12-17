@@ -3,6 +3,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 from datetime import date
 import json
+import os
 from pathlib import Path
 import tempfile
 
@@ -204,7 +205,8 @@ def load_silver_news(
                     source = EXCLUDED.source,
                     source_domain = EXCLUDED.source_domain,
                     overall_sentiment_score = EXCLUDED.overall_sentiment_score,
-                    overall_sentiment_label = EXCLUDED.overall_sentiment_label
+                    overall_sentiment_label = EXCLUDED.overall_sentiment_label,
+                    loaded_at = now()
                 """
             )
             conn.execute(
@@ -286,23 +288,49 @@ def load_silver_news(
         return WarehouseLoadResult(table="dim_news", rows=int(rows))
 
 
-def refresh_marts(duckdb_path: Path, marts_sql_path: Path) -> MartRefreshResult:
-    try:
-        import duckdb
-    except ImportError as exc:
-        raise RuntimeError("duckdb package is required to refresh marts") from exc
+def refresh_marts(duckdb_path: Path, project_dir: Path = Path("dbt"), select: str | None = None) -> MartRefreshResult:
+    """Build the dbt project (staging views, mart tables, data tests) against the warehouse.
+
+    Fails if any model or data test fails, so bad data never reaches the marts silently.
+    """
+    from stock_project.transform.dbt_runner import run_dbt
 
     if not duckdb_path.exists():
         raise RuntimeError(f"DuckDB warehouse does not exist: {duckdb_path}")
 
-    sql = marts_sql_path.read_text(encoding="utf-8")
-    with duckdb.connect(str(duckdb_path)) as conn:
-        conn.execute(sql)
+    env = dict(os.environ)
+    env["DUCKDB_PATH"] = str(duckdb_path.resolve())
+    args = ["build"] + (["--select", select] if select else [])
+    result = run_dbt(args, project_dir=project_dir, env=env)
+    if not result.ok:
+        raise RuntimeError(f"dbt build failed (exit {result.returncode}):\n{_tail(result.output)}")
+
+    try:
+        import duckdb
+    except ImportError as exc:
+        raise RuntimeError("duckdb package is required to count marts") from exc
+    with duckdb.connect(str(duckdb_path), read_only=True) as conn:
         counts = {
             mart_name: int(conn.execute(f"SELECT count(*) FROM {mart_name}").fetchone()[0])
             for mart_name in MART_NAMES
         }
     return MartRefreshResult(marts=counts)
+
+
+def check_source_freshness(duckdb_path: Path, project_dir: Path = Path("dbt")) -> str:
+    """Run `dbt source freshness`; raises when a source is past its error_after threshold."""
+    from stock_project.transform.dbt_runner import run_dbt
+
+    env = dict(os.environ)
+    env["DUCKDB_PATH"] = str(duckdb_path.resolve())
+    result = run_dbt(["source", "freshness"], project_dir=project_dir, env=env)
+    if not result.ok:
+        raise RuntimeError(f"dbt source freshness failed (exit {result.returncode}):\n{_tail(result.output)}")
+    return _tail(result.output, lines=10)
+
+
+def _tail(text: str, lines: int = 40) -> str:
+    return "\n".join(text.splitlines()[-lines:])
 
 
 def export_marts(duckdb_path: Path, output_dir: Path) -> MartExportResult:

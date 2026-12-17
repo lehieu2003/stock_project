@@ -45,9 +45,15 @@ def test_airflow_dag_orchestrates_minio_spark_and_duckdb_steps():
     assert "refresh-marts" in dag
     assert "validate-warehouse" in dag
     assert "docker.from_env()" in dag
-    assert "raw_synced >> run_bronze_ohlcv() >> run_silver_ohlcv() >> ohlcv_loaded" in dag
-    assert "raw_synced >> run_bronze_news_sentiment() >> run_silver_news_sentiment() >> news_loaded" in dag
-    assert "[ohlcv_loaded, news_loaded] >> marts_refreshed >> validate_duckdb_warehouse()" in dag
+    assert "ingest_live_raw_data() >> dq_raw_contract() >> raw_synced" in dag
+    assert "raw_synced >> run_bronze_ohlcv() >> run_silver_ohlcv() >> dq_silver_ohlcv() >> ohlcv_loaded" in dag
+    assert (
+        "raw_synced >> run_bronze_news_sentiment() >> run_silver_news_sentiment() >> dq_silver_news() >> news_loaded"
+        in dag
+    )
+    assert "[ohlcv_loaded, news_loaded] >> marts_built >> dbt_source_freshness() >> validate_duckdb_warehouse()" in dag
+    assert '"dq-silver", "--dataset", dataset, "--date", process_date' in dag
+    assert '_cli("check-freshness")' in dag
     assert "ingest_companies_to_source() >> ingest_market_status_to_source()" in dag
 
 
@@ -98,3 +104,12 @@ def test_default_args_retry_with_backoff_and_record_failures(tmp_path, monkeypat
     assert event["try_number"] == 3
     assert event["data_interval_start"] == "2025-06-02T06:00:00+00:00"
     assert event["exception"] == "spark exploded"
+
+
+def test_lineage_parent_env_is_empty_without_openlineage_or_airflow(monkeypatch):
+    module = _load_dag_module()
+
+    monkeypatch.delenv("OPENLINEAGE_URL", raising=False)
+    assert module.lineage_parent_env() == {}
+    monkeypatch.setenv("OPENLINEAGE_URL", "http://marquez:5000")
+    assert module.lineage_parent_env() == {}  # no Airflow task context outside a running task
