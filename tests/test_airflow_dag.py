@@ -104,3 +104,12 @@ def test_default_args_retry_with_backoff_and_record_failures(tmp_path, monkeypat
     assert event["try_number"] == 3
     assert event["data_interval_start"] == "2025-06-02T06:00:00+00:00"
     assert event["exception"] == "spark exploded"
+
+
+def test_lineage_parent_env_is_empty_without_openlineage_or_airflow(monkeypatch):
+    module = _load_dag_module()
+
+    monkeypatch.delenv("OPENLINEAGE_URL", raising=False)
+    assert module.lineage_parent_env() == {}
+    monkeypatch.setenv("OPENLINEAGE_URL", "http://marquez:5000")
+    assert module.lineage_parent_env() == {}  # no Airflow task context outside a running task

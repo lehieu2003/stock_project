@@ -150,6 +150,13 @@ services:
       AWS_REGION: ${AWS_REGION:-us-east-1}
       DUCKDB_PATH: /opt/stock_project/warehouse/stock_airflow.duckdb
       DBT_EXECUTABLE: /opt/airflow/dbt_venv/bin/dbt
+      # Lineage: set OPENLINEAGE_URL=http://marquez:5000 and AIRFLOW_OPENLINEAGE_DISABLED=false
+      # in .env, then start the 'lineage' profile.
+      OPENLINEAGE_URL: ${OPENLINEAGE_URL:-}
+      OPENLINEAGE_NAMESPACE: ${OPENLINEAGE_NAMESPACE:-stock_project}
+      AIRFLOW__OPENLINEAGE__DISABLED: ${AIRFLOW_OPENLINEAGE_DISABLED:-true}
+      AIRFLOW__OPENLINEAGE__NAMESPACE: ${OPENLINEAGE_NAMESPACE:-stock_project}
+      AIRFLOW__OPENLINEAGE__TRANSPORT: '{"type": "http", "url": "http://marquez:5000", "endpoint": "api/v1/lineage"}'
       LOCAL_DATA_LAKE_PATH: /opt/stock_project/data_lake
       SPARK_CONTAINER_NAME: stock_project_spark
     ports:
@@ -159,8 +166,60 @@ services:
       - airflow_home:/opt/airflow
       - /var/run/docker.sock:/var/run/docker.sock
 
+  # --- Lineage (optional): docker compose --profile lineage up -d -------------------
+  marquez-db:
+    image: postgres:16
+    container_name: stock_project_marquez_db
+    profiles: ["lineage"]
+    environment:
+      POSTGRES_DB: marquez
+      POSTGRES_USER: marquez
+      POSTGRES_PASSWORD: marquez
+    volumes:
+      - marquez_db_data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U marquez -d marquez"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+    restart: unless-stopped
+
+  marquez:
+    image: marquezproject/marquez:0.51.1
+    container_name: stock_project_marquez
+    profiles: ["lineage"]
+    platform: linux/amd64
+    depends_on:
+      marquez-db:
+        condition: service_healthy
+    environment:
+      MARQUEZ_PORT: 5000
+      MARQUEZ_ADMIN_PORT: 5001
+      POSTGRES_HOST: marquez-db
+      POSTGRES_PORT: 5432
+      SEARCH_ENABLED: "false"
+    ports:
+      - "${MARQUEZ_API_PORT:-5002}:5000"
+    restart: unless-stopped
+
+  marquez-web:
+    image: marquezproject/marquez-web:0.51.1
+    container_name: stock_project_marquez_web
+    profiles: ["lineage"]
+    platform: linux/amd64
+    depends_on:
+      - marquez
+    environment:
+      MARQUEZ_HOST: marquez
+      MARQUEZ_PORT: 5000
+      WEB_PORT: 3000
+    ports:
+      - "${MARQUEZ_WEB_PORT:-3000}:3000"
+    restart: unless-stopped
+
 volumes:
   stock_postgres_data:
   stock_minio_data:
   spark_ivy_cache:
   airflow_home:
+  marquez_db_data:
