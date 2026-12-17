@@ -1,15 +1,20 @@
 from __future__ import annotations
 
 import os
+import sys
 
 from pyspark.sql import SparkSession
 from pyspark.sql import functions as F
 from pyspark.sql.window import Window
 
+from stock_project.spark_ops.incremental import partition_path, resolve_process_date, write_partitioned_parquet
 from stock_project.spark_ops.minio import configure_minio_s3a, s3a_path
 
 
-def main() -> None:
+def main(argv: list[str] | None = None) -> None:
+    process_date = resolve_process_date(argv if argv is not None else sys.argv[1:])
+    incremental = process_date is not None
+
     input_path = os.environ.get(
         "SILVER_NEWS_INPUT_PATH",
         s3a_path("bronze", "alpha_vantage", "news_sentiment"),
@@ -21,7 +26,13 @@ def main() -> None:
 
     spark = configure_minio_s3a(SparkSession.builder.appName("stock-project-silver-news")).getOrCreate()
 
-    bronze = spark.read.parquet(input_path)
+    if incremental:
+        # Read only this ingestion batch; basePath keeps ingest_date as a column.
+        bronze = spark.read.option("basePath", input_path).parquet(
+            partition_path(input_path, "ingest_date", process_date)
+        )
+    else:
+        bronze = spark.read.parquet(input_path)
     cleaned = (
         bronze.select(
             F.sha2(
@@ -57,6 +68,8 @@ def main() -> None:
                     ticker["ticker_sentiment_label"].alias("ticker_sentiment_label"),
                 ),
             ).alias("ticker_sentiment"),
+            F.col("source_file").alias("source_file"),
+            F.col("ingest_date").cast("date").alias("ingest_date"),
             F.col("bronze_loaded_at").alias("bronze_loaded_at"),
             F.current_timestamp().alias("silver_loaded_at"),
         )
@@ -65,7 +78,13 @@ def main() -> None:
         .where(F.col("url").isNotNull() & (F.length(F.col("url")) > 0))
     )
 
-    window = Window.partitionBy("news_hash").orderBy(F.col("bronze_loaded_at").desc_nulls_last())
+    # Dedup inside the batch being written. The same article can still appear in several
+    # ingest_date partitions; the warehouse upsert on news_hash resolves that.
+    window = Window.partitionBy("news_hash").orderBy(
+        F.col("ingest_date").desc_nulls_last(),
+        F.col("source_file").desc_nulls_last(),
+        F.col("bronze_loaded_at").desc_nulls_last(),
+    )
     silver = (
         cleaned.withColumn("row_number", F.row_number().over(window))
         .where(F.col("row_number") == 1)
@@ -77,8 +96,9 @@ def main() -> None:
     if rows == 0:
         raise RuntimeError(f"No valid silver news sentiment rows found at {input_path}")
 
-    silver.write.mode("overwrite").partitionBy("published_date").parquet(output_path)
-    print(f"Silver news sentiment OK: rows={rows} output={output_path}")
+    write_partitioned_parquet(silver, output_path, "ingest_date", incremental)
+    scope = f"date={process_date.isoformat()}" if incremental else "full"
+    print(f"Silver news sentiment OK: scope={scope} rows={rows} output={output_path}")
     spark.stop()
 
 

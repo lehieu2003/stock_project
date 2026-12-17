@@ -1,15 +1,26 @@
 from __future__ import annotations
 
 import os
+import sys
 
 from pyspark.sql import SparkSession
 from pyspark.sql import functions as F
 
+from stock_project.spark_ops.incremental import ohlcv_raw_partition, resolve_process_date, write_partitioned_parquet
 from stock_project.spark_ops.minio import configure_minio_s3a, s3a_path
 
 
-def main() -> None:
-    input_path = os.environ.get("BRONZE_OHLCV_INPUT_PATH", s3a_path("raw", "polygon", "ohlcv", "*", "*.json"))
+def main(argv: list[str] | None = None) -> None:
+    process_date = resolve_process_date(argv if argv is not None else sys.argv[1:])
+    incremental = process_date is not None
+
+    raw_root = os.environ.get("BRONZE_OHLCV_RAW_ROOT", s3a_path("raw", "polygon", "ohlcv"))
+    default_input = (
+        f"{raw_root.rstrip('/')}/{ohlcv_raw_partition(process_date)}/*.json"
+        if incremental
+        else f"{raw_root.rstrip('/')}/*/*.json"
+    )
+    input_path = os.environ.get("BRONZE_OHLCV_INPUT_PATH", default_input)
     output_path = os.environ.get("BRONZE_OHLCV_OUTPUT_PATH", s3a_path("bronze", "polygon", "ohlcv"))
 
     spark = configure_minio_s3a(SparkSession.builder.appName("stock-project-bronze-ohlcv")).getOrCreate()
@@ -26,6 +37,7 @@ def main() -> None:
             F.col("low").cast("double").alias("low"),
             F.col("close").cast("double").alias("close"),
             F.col("volume").cast("long").alias("volume"),
+            F.input_file_name().alias("source_file"),
             F.current_timestamp().alias("bronze_loaded_at"),
         )
         .where(F.col("ticker").isNotNull())
@@ -36,13 +48,17 @@ def main() -> None:
         .where(F.col("close").isNotNull())
         .where(F.col("volume").isNotNull())
     )
+    if incremental:
+        # Never let a stray record rewrite a partition other than the one being processed.
+        bronze = bronze.where(F.col("trading_date") == F.lit(process_date.isoformat()).cast("date"))
 
     rows = bronze.count()
     if rows == 0:
         raise RuntimeError(f"No valid OHLCV rows found at {input_path}")
 
-    bronze.write.mode("overwrite").partitionBy("trading_date").parquet(output_path)
-    print(f"Bronze OHLCV OK: rows={rows} output={output_path}")
+    write_partitioned_parquet(bronze, output_path, "trading_date", incremental)
+    scope = f"date={process_date.isoformat()}" if incremental else "full"
+    print(f"Bronze OHLCV OK: scope={scope} rows={rows} output={output_path}")
     spark.stop()
 
 
@@ -50,7 +66,7 @@ def _first_existing_column(columns: list[str], *names: str):
     for name in names:
         if name in columns:
             return F.col(name)
-    return F.lit(None)
+    raise RuntimeError(f"None of the expected columns exist: {', '.join(names)}")
 
 
 if __name__ == "__main__":

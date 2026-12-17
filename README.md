@@ -76,7 +76,11 @@ python -m stock_project.cli ingest-news --time-from 20240101T0000 --time-to 2024
 python -m stock_project.cli ingest-ohlcv --ticker AAPL --date 2024-01-02
 ```
 
-Airflow runs `stock_elt_daily` end to end for daily OHLCV/news market data.
+Airflow runs `stock_elt_daily` end to end for daily OHLCV/news market data,
+on weekdays, one trading day per run. Every Spark job, the raw sync and the
+DuckDB loads accept `--date YYYY-MM-DD` to process and overwrite only that
+date's partition (idempotent reruns); without it they rebuild everything.
+See "Incremental Processing" in `docs/OPERATIONS.md`.
 By default it skips live API calls and uses existing local raw files. Set
 `AIRFLOW_ENABLE_LIVE_INGESTION=true` and choose `AIRFLOW_LIVE_INGEST_DATASETS`
 in `.env` when you want the DAG to pull fresh raw data before syncing to

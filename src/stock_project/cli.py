@@ -39,12 +39,14 @@ def build_parser() -> argparse.ArgumentParser:
         help="Load Silver OHLCV parquet from MinIO into DuckDB fact_candles",
     )
     load_warehouse_ohlcv.add_argument("--schema", default="sql/warehouse_schema.sql")
+    load_warehouse_ohlcv.add_argument("--date", help="Load only this trading_date partition (YYYY-MM-DD)")
 
     load_warehouse_news = subcommands.add_parser(
         "load-warehouse-news",
         help="Load Silver news sentiment parquet from MinIO into DuckDB news tables",
     )
     load_warehouse_news.add_argument("--schema", default="sql/warehouse_schema.sql")
+    load_warehouse_news.add_argument("--date", help="Load only this ingest_date partition (YYYY-MM-DD)")
 
     refresh_marts_parser = subcommands.add_parser(
         "refresh-marts",
@@ -81,7 +83,11 @@ def build_parser() -> argparse.ArgumentParser:
     show_path.add_argument("--backend", choices=["local", "s3a"], default="local")
 
     subcommands.add_parser("check-object-store", help="Write/read one object through MinIO/S3")
-    subcommands.add_parser("sync-raw-to-object-store", help="Upload local data_lake/raw JSON files to MinIO/S3")
+    sync_raw_parser = subcommands.add_parser(
+        "sync-raw-to-object-store",
+        help="Upload local data_lake/raw JSON files to MinIO/S3",
+    )
+    sync_raw_parser.add_argument("--date", help="Upload only raw partitions for this date (YYYY-MM-DD)")
 
     ingest_companies_parser = subcommands.add_parser("ingest-companies", help="Ingest company mapping from sec-api.io")
     ingest_companies_parser.add_argument("--exchange", required=True, choices=["NYSE", "NASDAQ", "nyse", "nasdaq"])
@@ -125,13 +131,13 @@ def main(argv: list[str] | None = None) -> int:
 
         if args.command == "load-warehouse-ohlcv":
             config = AppConfig.from_env(require_secrets=True)
-            result = load_silver_ohlcv(config, Path(args.schema))
+            result = load_silver_ohlcv(config, Path(args.schema), process_date=_optional_date(args.date))
             print(f"Loaded {result.rows} rows into {result.table}")
             return 0
 
         if args.command == "load-warehouse-news":
             config = AppConfig.from_env(require_secrets=True)
-            result = load_silver_news(config, Path(args.schema))
+            result = load_silver_news(config, Path(args.schema), process_date=_optional_date(args.date))
             print(f"Loaded {result.rows} rows into {result.table}")
             return 0
 
@@ -196,7 +202,7 @@ def main(argv: list[str] | None = None) -> int:
 
         if args.command == "sync-raw-to-object-store":
             config = AppConfig.from_env(require_secrets=True)
-            result = sync_local_raw_to_object_store(config)
+            result = sync_local_raw_to_object_store(config, process_date=_optional_date(args.date))
             print(f"Synced {result.files} files to s3://{result.bucket}/{result.prefix}")
             return 0
 
@@ -241,6 +247,10 @@ def main(argv: list[str] | None = None) -> int:
 
     parser.error(f"Unhandled command: {args.command}")
     return 2
+
+
+def _optional_date(value: str | None) -> date | None:
+    return date.fromisoformat(value) if value else None
 
 
 if __name__ == "__main__":
