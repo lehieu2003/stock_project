@@ -113,6 +113,25 @@ docker compose exec -T spark /opt/spark/bin/spark-submit --master local[*] --pac
 python -m stock_project.cli load-warehouse-ohlcv --date 2025-06-03
 ```
 
+## Company Data
+
+`dim_companies` gets its names, exchanges, sectors and industries from
+PostgreSQL. Without them, `mart_sector_performance` has a blank sector.
+
+```powershell
+python -m stock_project.cli load-source-companies      # raw sec-api files -> PostgreSQL
+python -m stock_project.cli export-source-companies    # PostgreSQL -> Parquet snapshot in the lake
+python -m stock_project.cli load-warehouse-companies   # newest snapshot -> dim_companies
+python -m stock_project.cli refresh-marts
+```
+
+Snapshots live in `silver/postgres/companies/snapshot_date=YYYY-MM-DD/`.
+`stock_source_monthly` exports them when
+`AIRFLOW_ENABLE_MONTHLY_SOURCE_INGESTION=true`. `stock_elt_daily` loads the
+newest one before dbt, because DuckDB allows one writer, and skips the load
+when there is none. The load fails, changing nothing, if a ticker is missing or
+duplicated. Tickers that are not in PostgreSQL keep a blank sector.
+
 ## dbt Transformations
 
 `dbt/` is a dbt-duckdb project over the same DuckDB file the loaders write.

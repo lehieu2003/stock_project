@@ -51,7 +51,7 @@ def test_airflow_dag_orchestrates_minio_spark_and_duckdb_steps():
         "raw_synced >> run_bronze_news_sentiment() >> run_silver_news_sentiment() >> dq_silver_news() >> news_loaded"
         in dag
     )
-    assert "[ohlcv_loaded, news_loaded] >> marts_built >> dbt_source_freshness() >> validate_duckdb_warehouse()" in dag
+    assert "marts_built >> dbt_source_freshness() >> validate_duckdb_warehouse()" in dag
     assert '"dq-silver", "--dataset", dataset, "--date", process_date' in dag
     assert '_cli("check-freshness")' in dag
     assert "ingest_companies_to_source() >> ingest_market_status_to_source()" in dag

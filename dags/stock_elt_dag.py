@@ -285,6 +285,11 @@ if dag is not None:
             return _run_project_command(_cli("load-warehouse-news", "--date", process_date))
 
         @task
+        def load_duckdb_companies() -> str:
+            # Loaded here, not in the monthly DAG: DuckDB allows one writer, and this DAG owns the file.
+            return _run_project_command(_cli("load-warehouse-companies"))
+
+        @task
         def dq_raw_contract(data_interval_start=None) -> str:
             process_date = process_date_for_interval(data_interval_start).isoformat()
             return _run_project_command(_cli("dq-raw", "--date", process_date))
@@ -321,7 +326,8 @@ if dag is not None:
         ingest_live_raw_data() >> dq_raw_contract() >> raw_synced
         raw_synced >> run_bronze_ohlcv() >> run_silver_ohlcv() >> dq_silver_ohlcv() >> ohlcv_loaded
         raw_synced >> run_bronze_news_sentiment() >> run_silver_news_sentiment() >> dq_silver_news() >> news_loaded
-        [ohlcv_loaded, news_loaded] >> marts_built >> dbt_source_freshness() >> validate_duckdb_warehouse()
+        [ohlcv_loaded, news_loaded] >> load_duckdb_companies() >> marts_built
+        marts_built >> dbt_source_freshness() >> validate_duckdb_warehouse()
 
     stock_elt_daily()
 
@@ -374,7 +380,13 @@ if dag is not None:
             ]
             return "\n".join(outputs)
 
-        ingest_companies_to_source() >> ingest_market_status_to_source()
+        @task
+        def export_companies_to_lake() -> str:
+            if not _env_bool("AIRFLOW_ENABLE_MONTHLY_SOURCE_INGESTION", default=False):
+                return "Monthly company export skipped"
+            return _run_project_command(_cli("export-source-companies"))
+
+        ingest_companies_to_source() >> ingest_market_status_to_source() >> export_companies_to_lake()
 
     stock_source_monthly()
 

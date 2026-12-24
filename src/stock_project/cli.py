@@ -20,10 +20,12 @@ from stock_project.pipelines.raw_ingestion import ingest_companies, ingest_marke
 from stock_project.storage.lake_paths import LakePathBuilder, S3LakePathBuilder
 from stock_project.storage.object_store import check_object_store, select_raw_files, sync_local_raw_to_object_store
 from stock_project.storage.source_db import load_source_companies, load_source_market_status
+from stock_project.storage.source_export import export_source_companies
 from stock_project.warehouse_ops.duckdb import (
     check_source_freshness,
     export_marts,
     init_duckdb,
+    load_silver_companies,
     load_silver_news,
     load_silver_ohlcv,
     refresh_marts,
@@ -58,6 +60,12 @@ def build_parser() -> argparse.ArgumentParser:
     )
     load_warehouse_news.add_argument("--schema", default="sql/warehouse_schema.sql")
     load_warehouse_news.add_argument("--date", help="Load only this ingest_date partition (YYYY-MM-DD)")
+
+    load_warehouse_companies = subcommands.add_parser(
+        "load-warehouse-companies",
+        help="Load the newest company snapshot from the object store into DuckDB dim_companies",
+    )
+    load_warehouse_companies.add_argument("--schema", default="sql/warehouse_schema.sql")
 
     refresh_marts_parser = subcommands.add_parser(
         "refresh-marts",
@@ -141,6 +149,11 @@ def build_parser() -> argparse.ArgumentParser:
     subcommands.add_parser(
         "load-source-market-status",
         help="Load raw Alpha Vantage market status files into PostgreSQL source tables",
+    )
+
+    subcommands.add_parser(
+        "export-source-companies",
+        help="Write PostgreSQL companies to the object store as a Parquet snapshot",
     )
 
     _add_rag_commands(subcommands)
@@ -254,6 +267,17 @@ def _run_command(args: argparse.Namespace, run: LineageRun | None) -> int | None
     if args.command == "load-warehouse-news":
         config = AppConfig.from_env(secrets=("AWS_SECRET_ACCESS_KEY",))
         result = load_silver_news(config, Path(args.schema), process_date=_optional_date(args.date))
+        if run:
+            run.output_row_count(table(config, result.table), result.rows)
+        print(f"Loaded {result.rows} rows into {result.table}")
+        return 0
+
+    if args.command == "load-warehouse-companies":
+        config = AppConfig.from_env(secrets=("AWS_SECRET_ACCESS_KEY",))
+        result = load_silver_companies(config, Path(args.schema))
+        if result is None:
+            print("No company snapshot in the object store; skipped (run export-source-companies to create one)")
+            return 0
         if run:
             run.output_row_count(table(config, result.table), result.rows)
         print(f"Loaded {result.rows} rows into {result.table}")
@@ -392,6 +416,14 @@ def _run_command(args: argparse.Namespace, run: LineageRun | None) -> int | None
         config = AppConfig.from_env(secrets=("POSTGRES_PASSWORD",))
         result = load_source_market_status(config)
         print(f"Loaded {result.records} {result.dataset} records from {result.files} files")
+        return 0
+
+    if args.command == "export-source-companies":
+        config = AppConfig.from_env(secrets=("POSTGRES_PASSWORD", "AWS_SECRET_ACCESS_KEY"))
+        result = export_source_companies(config)
+        if run:
+            run.output_row_count(silver_s3(config, "companies"), result.rows)
+        print(f"Exported {result.rows} companies to s3://{config.minio_bucket}/{result.key}")
         return 0
     return None
 

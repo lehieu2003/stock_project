@@ -89,6 +89,8 @@ docker compose run --rm spark /opt/spark/bin/spark-submit --master local[*] --pa
 docker compose run --rm spark /opt/spark/bin/spark-submit --master local[*] --packages org.apache.hadoop:hadoop-aws:3.3.4 scripts/spark_silver_news_sentiment.py
 python -m stock_project.cli load-warehouse-ohlcv
 python -m stock_project.cli load-warehouse-news
+python -m stock_project.cli export-source-companies   # PostgreSQL companies -> Parquet snapshot
+python -m stock_project.cli load-warehouse-companies  # newest snapshot -> dim_companies
 python -m stock_project.cli dq-silver --dataset ohlcv --date 2025-06-03
 python -m stock_project.cli refresh-marts          # dbt build (models + data tests)
 python -m stock_project.cli check-freshness        # dbt source freshness
@@ -135,8 +137,9 @@ the repo root and open `http://localhost:8088/dashboard_report/`.
 
 - `sec-api.io` company data and Alpha Vantage market status/regions are queried
   by Python, normalized, and loaded into PostgreSQL 3NF source tables.
-- PostgreSQL changes are extracted and converted to Parquet before entering the
-  data lake.
+- PostgreSQL companies are exported to the data lake as a Parquet snapshot, then
+  loaded into DuckDB `dim_companies`. The data is already normalized, so this path
+  does not use Spark.
 - Alpha Vantage news sentiment and Polygon OHLC data are queried as JSON and
   converted to Parquet for the data lake.
 - Parquet data is stored in the S3 object store (SeaweedFS), then transformed with Spark using S3A paths.
