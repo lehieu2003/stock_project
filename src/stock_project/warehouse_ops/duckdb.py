@@ -9,6 +9,7 @@ import tempfile
 
 from stock_project.config import AppConfig
 from stock_project.storage.object_store import _s3_client
+from stock_project.storage.source_export import COMPANIES_PREFIX
 
 SILVER_OHLCV_PREFIX = "silver/polygon/ohlcv/"
 SILVER_NEWS_PREFIX = "silver/alpha_vantage/news_sentiment/"
@@ -286,6 +287,62 @@ def load_silver_news(
             )
             rows = conn.execute("SELECT count(*) FROM stage_news").fetchone()[0]
         return WarehouseLoadResult(table="dim_news", rows=int(rows))
+
+
+def load_silver_companies(config: AppConfig, schema_sql_path: Path) -> WarehouseLoadResult | None:
+    """Upsert the newest company snapshot into dim_companies; None when no snapshot exists yet."""
+    try:
+        import duckdb
+    except ImportError as exc:
+        raise RuntimeError("duckdb package is required to load the warehouse") from exc
+
+    client = _s3_client(config)
+    keys = [key for key in _list_object_keys(client, config.minio_bucket, COMPANIES_PREFIX) if key.endswith(".parquet")]
+    if not keys:
+        return None
+    latest_key = max(keys)  # snapshot_date=YYYY-MM-DD sorts by date
+
+    with tempfile.TemporaryDirectory(prefix="stock_project_silver_companies_") as tmp_dir:
+        snapshot = Path(tmp_dir) / "companies.parquet"
+        client.download_file(config.minio_bucket, latest_key, str(snapshot))
+
+        config.duckdb_path.parent.mkdir(parents=True, exist_ok=True)
+        with duckdb.connect(str(config.duckdb_path)) as conn:
+            conn.execute(schema_sql_path.read_text(encoding="utf-8"))
+            conn.execute("CREATE OR REPLACE TEMP TABLE stage_companies AS SELECT * FROM read_parquet(?)", [str(snapshot)])
+            rows, valid_tickers = conn.execute(
+                "SELECT count(*), count(DISTINCT nullif(trim(ticker), '')) FROM stage_companies"
+            ).fetchone()
+            if rows != valid_tickers:
+                raise RuntimeError(
+                    f"{latest_key} has {rows - valid_tickers} rows with missing or duplicate tickers; nothing loaded"
+                )
+            # company_id is not updated: the fact tables refer to it.
+            conn.execute(
+                """
+                INSERT INTO dim_companies (
+                    ticker, name, is_delisted, category, currency, location,
+                    exchange, region, industry, sector, sic_industry, sic_sector
+                )
+                SELECT
+                    ticker, name, is_delisted, category, currency, location,
+                    exchange, region, industry, sector, sic_industry, sic_sector
+                FROM stage_companies
+                ON CONFLICT (ticker) DO UPDATE SET
+                    name = EXCLUDED.name,
+                    is_delisted = EXCLUDED.is_delisted,
+                    category = EXCLUDED.category,
+                    currency = EXCLUDED.currency,
+                    location = EXCLUDED.location,
+                    exchange = EXCLUDED.exchange,
+                    region = EXCLUDED.region,
+                    industry = EXCLUDED.industry,
+                    sector = EXCLUDED.sector,
+                    sic_industry = EXCLUDED.sic_industry,
+                    sic_sector = EXCLUDED.sic_sector
+                """
+            )
+    return WarehouseLoadResult(table="dim_companies", rows=int(rows))
 
 
 def refresh_marts(duckdb_path: Path, project_dir: Path = Path("dbt"), select: str | None = None) -> MartRefreshResult:

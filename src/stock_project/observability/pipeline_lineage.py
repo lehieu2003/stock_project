@@ -27,7 +27,11 @@ RAW_DATASETS = {
     "companies": ("sec_api", "companies"),
     "market_status": ("alpha_vantage", "market_status"),
 }
-SILVER_PREFIX = {"ohlcv": "silver/polygon/ohlcv", "news": "silver/alpha_vantage/news_sentiment"}
+SILVER_PREFIX = {
+    "ohlcv": "silver/polygon/ohlcv",
+    "news": "silver/alpha_vantage/news_sentiment",
+    "companies": "silver/postgres/companies",
+}
 OHLCV_TABLES = ("dim_companies", "dim_times", "fact_candles")
 NEWS_TABLES = ("dim_news", "dim_topics", "dim_companies", "fact_news_topics", "fact_news_companies")
 MART_TABLES = (
@@ -136,6 +140,14 @@ def command_lineage(args: Namespace, config: AppConfig, synced_roots: tuple[str,
         return CommandLineage(job, (silver_s3(config, "ohlcv"),), tuple(table(config, t) for t in OHLCV_TABLES))
     if command == "load-warehouse-news":
         return CommandLineage(job, (silver_s3(config, "news"),), tuple(table(config, t) for t in NEWS_TABLES))
+    if command == "export-source-companies":
+        return CommandLineage(
+            job,
+            tuple(postgres_table(config, t) for t in ("companies", "exchanges", "regions", "industries")),
+            (silver_s3(config, "companies"),),
+        )
+    if command == "load-warehouse-companies":
+        return CommandLineage(job, (silver_s3(config, "companies"),), (table(config, "dim_companies"),))
     if command == "dq-silver":
         return CommandLineage(f"{job}_{args.dataset}", (silver_s3(config, args.dataset),), (table(config, "dq_results"),))
     if command == "dq-raw":
