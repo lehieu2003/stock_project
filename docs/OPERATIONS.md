@@ -339,8 +339,6 @@ docker exec stock_project_postgres psql -U stock_user -d stock_source -c "CREATE
 RAG_POSTGRES_DSN=postgresql://stock_user:stock_password@localhost:55432/rag_ci scripts/ci_rag_e2e.sh
 ```
 
-Dependabot (`.github/dependabot.yml`) opens monthly update PRs for actions and pip packages; CI decides if they are safe.
-
 ## Airflow Scheduling
 
 `stock_elt_daily` runs on weekdays at 06:00 UTC (`0 6 * * 1-5`). Each run
