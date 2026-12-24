@@ -11,8 +11,8 @@ import sys
 from airflow.models import DagBag
 
 EXPECTED = {
-    "stock_elt_daily": 14,
-    "stock_source_monthly": 2,
+    "stock_elt_daily": 15,
+    "stock_source_monthly": 3,
     "stock_documents_rag": 4,
 }
 
