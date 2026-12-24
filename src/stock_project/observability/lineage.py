@@ -12,12 +12,13 @@ pipeline: transport errors are logged and swallowed.
 
 from __future__ import annotations
 
+from collections.abc import Iterator, Mapping, Sequence
 from contextlib import contextmanager
 from dataclasses import dataclass, field
 import logging
 import os
 from pathlib import Path
-from typing import Any, Iterator, Mapping, Sequence
+from typing import Any
 import uuid
 
 log = logging.getLogger(__name__)

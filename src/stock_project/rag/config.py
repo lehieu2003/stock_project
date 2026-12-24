@@ -2,10 +2,10 @@
 
 from __future__ import annotations
 
+from collections.abc import Mapping
 from dataclasses import dataclass
 import os
 from pathlib import Path
-from typing import Mapping
 
 
 @dataclass(frozen=True)
@@ -25,7 +25,7 @@ class RagConfig:
     duckdb_path: Path
 
     @classmethod
-    def from_env(cls, env: Mapping[str, str] | None = None) -> "RagConfig":
+    def from_env(cls, env: Mapping[str, str] | None = None) -> RagConfig:
         e = env if env is not None else os.environ
 
         def get(name: str, default: str = "") -> str:

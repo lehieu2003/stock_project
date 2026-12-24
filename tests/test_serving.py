@@ -13,8 +13,8 @@ import duckdb
 from fastapi.testclient import TestClient
 
 from stock_project.cli import build_parser
-from stock_project.observability.pipeline_lineage import command_lineage
 from stock_project.config import AppConfig
+from stock_project.observability.pipeline_lineage import command_lineage
 from stock_project.rag.config import RagConfig
 from stock_project.rag.models import Hit
 from stock_project.serving import market_data

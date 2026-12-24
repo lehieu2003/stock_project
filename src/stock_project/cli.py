@@ -21,11 +21,11 @@ from stock_project.storage.lake_paths import LakePathBuilder, S3LakePathBuilder
 from stock_project.storage.object_store import check_object_store, select_raw_files, sync_local_raw_to_object_store
 from stock_project.storage.source_db import load_source_companies, load_source_market_status
 from stock_project.warehouse_ops.duckdb import (
+    check_source_freshness,
     export_marts,
     init_duckdb,
     load_silver_news,
     load_silver_ohlcv,
-    check_source_freshness,
     refresh_marts,
     validate_warehouse,
 )
@@ -424,7 +424,12 @@ def _run_rag_command(args: argparse.Namespace, run: LineageRun | None) -> int | 
         from itertools import chain
 
         from stock_project.rag.chunking import ChunkingConfig
-        from stock_project.rag.pipeline import index_documents, iter_filing_documents, iter_local_documents, reindex_keyword
+        from stock_project.rag.pipeline import (
+            index_documents,
+            iter_filing_documents,
+            iter_local_documents,
+            reindex_keyword,
+        )
 
         store, keyword_index = _rag_stores(rag, keyword=not args.no_keyword)
         try:

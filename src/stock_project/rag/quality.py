@@ -6,8 +6,9 @@ recorded to the DuckDB `dq_results` table, so one query shows every check.
 
 from __future__ import annotations
 
+from collections.abc import Callable, Sequence
 from datetime import datetime, timezone
-from typing import Any, Callable, Sequence
+from typing import Any
 
 from stock_project.dq.checks import ERROR, WARN, CheckResult, DQReport, MetricCheck
 
